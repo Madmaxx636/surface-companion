@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+Surface Book 2 and Marvell 88W8897 support gaps (sources: linux-surface wiki, Surface-Book-2, Supported-Devices-and-Features
+and Camera-Support).
+
+- **Surface Book detach daemon:** the Surface Book page and System test now show whether `surface-dtx-daemon` is installed
+  and running, with a button to enable it after installing.
+- **Detaching with the NVIDIA GPU in use:** before detaching, the app lists the programs holding the discrete GPU. You can
+  cancel (the default) or choose "Detach anyway". The service refuses a detach with GPU users unless it is forced.
+- **Replaced the fixed Wi-Fi/Bluetooth advisory with three live ones**, shown only when they apply: Wi-Fi unreliable while
+  Bluetooth is on and connected at 2.4 GHz; paired Bluetooth LE devices block power saving; WPA3 (SAE) networks, which the
+  Marvell card cannot use.
+- **Cameras:** Surface Book 2 13.5" is listed, the 15" is marked unconfirmed, and the IR camera is shown as not supported.
+- **New fix, Camera access (video group):** adds the person at the machine to `video`, only when exactly one person is
+  logged in. Undo removes only a user this app added.
+- **New fix, Virtual camera (optional):** pick a libcamera camera and it sets up `v4l2loopback` as `/dev/video42`
+  with managed `modprobe.d` and `modules-load.d` files and a user unit in `/etc/systemd/user/`. A switch on the Cameras page
+  starts and stops it. Installs the package on Debian and Arch families. On Fedora it explains RPM Fusion instead of
+  automating it, and with Secure Boot on it refuses with instructions rather than install an unsigned module. Undo removes
+  the files, unit and loaded module and leaves the package installed.
+- **New advisory:** Firefox needs the PipeWire camera option for libcamera cameras.
+- **New fix, Wi-Fi card not recognised (Arch):** installs `linux-firmware-marvell`, which the wiki says the Marvell card
+  needs on Arch. Shown when the package is installed or available in the repositories.
+- **New advisory, Fedora Atomic hangs at boot (Surface Book 2):** every Fedora Atomic variant hangs at "Switch Root"
+  (wiki; Bazzite issue 3456). Shown on image-based Fedora only.
+- **New advisory, Suspend drains the battery (Surface Book 2):** the firmware offers only s2idle (linux-surface issue
+  1562, no confirmed fix). Points to hibernate and says why `noapic` is not recommended. Shown only while s2idle is the
+  only sleep mode.
+- The NVIDIA detach advisory now links the Surface Hotplug wiki.
+- **Performance:** on a Surface Book on battery, a note says the dGPU performance mode only takes effect on AC power.
+
 Fixes found by hand-testing on a Surface Laptop 3 (Intel, Kubuntu 26.04, linux-surface 7.2.15-1-surface).
 
 - **Fixed:** "Closing the lid wakes a sleeping device" (blacklists `surface_gpe`) was offered on every Surface that has

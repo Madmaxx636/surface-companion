@@ -21,9 +21,9 @@ One app to control, fix and keep up to date a Microsoft Surface running Linux. I
 | Performance & thermals | Surface power profile (Battery Saver / Recommended / Better / Best); live temperatures, fan speed and CPU throttling with a few minutes of history; every sensor on request |
 | Power & sleep | Sleep mode (modern standby or deep), lid action, lid wake, charge limit, battery health, sleep/hibernate now |
 | Touch & pen | Detect touchscreen and pen, restart `iptsd`, install touch support |
-| Cameras | Which camera hardware you have, whether drivers, firmware and libcamera are in place, install camera support, and (behind a warning) community camera drivers |
-| Surface Book | Detach the screen, see tablet/laptop/studio mode, discrete GPU power, install NVIDIA's driver (DKMS, with a Secure Boot terminal route) |
-| Fixes | Known workarounds from the linux-surface wiki, only the ones that apply to your model, each undoable |
+| Cameras | Which camera hardware you have, whether drivers, firmware and libcamera are in place, install camera support, a camera access (video group) fix, an optional virtual camera (v4l2loopback) with an on/off switch, IR cameras marked unsupported where they are, and (behind a warning) community camera drivers |
+| Surface Book | Detach the screen (warns first if the NVIDIA GPU is in use), see tablet/laptop/studio mode, detach daemon status, discrete GPU power, install NVIDIA's driver (DKMS, with a Secure Boot terminal route) |
+| Fixes | Known workarounds from the linux-surface wiki, only the ones that apply to your model, each undoable; live Wi-Fi/Bluetooth/WPA3 advisories for the Marvell card |
 | System test | 18 read-only health checks, hands-on tests (keyboard, mouse/touchpad/touch, speakers, ports, camera, Surface Book detach or Type Cover), a CPU stress test with a heat cut-off, and a copyable report |
 | Software & updates | Add the linux-surface repository, install the kernel and drivers, check for and apply updates |
 

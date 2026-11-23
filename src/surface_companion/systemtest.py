@@ -184,13 +184,29 @@ def c_wifi(x: Ctx):
 
 def c_camera(x: Ctx):
     t = "Cameras"
-    c = camera.state(x.dev.model)
+    c = camera.state(x.dev.model, x.dev.sku)
     if c["video_nodes"]:
         return _r("camera", t, "ok", f"{len(c['video_nodes'])} camera device(s) found.")
     if c["wiki_status"] in ("ok", "partial"):
         return _r("camera", t, "warn", "No camera device found, but this model's camera can work.",
                   "See the Cameras page for drivers and setup.", "camera")
+    if c["wiki_status"] == "unconfirmed":
+        return _r("camera", t, "skip", "No camera device found. " + (c["note"] or "The wiki hasn't confirmed this model's camera."),
+                  "See the Cameras page.", "camera")
     return _r("camera", t, "skip", "No camera device found; the linux-surface wiki lists this model's camera as unsupported.")
+
+
+def c_dtx(x: Ctx):
+    t = "Surface Book detach daemon"
+    if not (x.dev.is_book or x.dev.has_dtx):
+        return _r("dtx", t, "skip", "This isn't a Surface Book with a detachable screen.")
+    if not planner.dtx_installed():
+        return _r("dtx", t, "skip", "surface-dtx-daemon isn't installed. It is optional: it makes detaching fast and safe.",
+                  "Install it from Software & Updates.", "software")
+    if sysfs.run(["systemctl", "is-active", "surface-dtx-daemon.service"]).stdout.strip() == "active":
+        return _r("dtx", t, "ok", "surface-dtx-daemon is running.")
+    return _r("dtx", t, "warn", "surface-dtx-daemon is installed but not running, so detaching is slow and unmanaged.",
+              "Enable its services from Software & Updates (or the Surface Book page).", "software")
 
 
 def c_sleep(x: Ctx):
@@ -287,7 +303,7 @@ def c_dgpu(x: Ctx):
 CHECKS: list[tuple[str, Callable[[Ctx], dict]]] = [
     ("kernel", c_kernel), ("sam", c_sam), ("input", c_input), ("touch", c_touch), ("display", c_display),
     ("perf", c_perf), ("battery", c_battery), ("thermal", c_thermal), ("firmware", c_firmware),
-    ("kerrors", c_kernel_errors), ("wifi", c_wifi), ("camera", c_camera), ("dgpu", c_dgpu), ("sleep", c_sleep),
+    ("kerrors", c_kernel_errors), ("wifi", c_wifi), ("camera", c_camera), ("dgpu", c_dgpu), ("dtx", c_dtx), ("sleep", c_sleep),
     ("services", c_services), ("secureboot", c_secureboot), ("repo", c_repo), ("disk", c_disk),
 ]
 
@@ -335,6 +351,6 @@ TITLES = {
     "input": "Keyboard and touchpad", "touch": "Touchscreen and pen", "display": "Screen brightness control",
     "perf": "Performance profiles", "battery": "Battery", "thermal": "Temperatures and throttling",
     "firmware": "Missing firmware", "kerrors": "Surface driver errors", "wifi": "Wi-Fi", "camera": "Cameras",
-    "dgpu": "Discrete GPU", "sleep": "Sleep", "services": "Background services",
+    "dgpu": "Discrete GPU", "dtx": "Surface Book detach daemon", "sleep": "Sleep", "services": "Background services",
     "secureboot": "Secure Boot and the Surface kernel key", "repo": "Update source", "disk": "Disk space",
 }

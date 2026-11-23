@@ -19,13 +19,14 @@ def evaluate(ctx: Ctx) -> list[dict]:
             status = f.detect(ctx)
             level = "recommended" if (f.level == "optional" and f.recommend and f.recommend(ctx)) else f.level
             note = f.note(ctx) if f.note else ""
+            choices = f.choices(ctx) if (f.choices and status == "available") else []
         except Exception as e:  # noqa: BLE001 - one broken probe must not hide the others
-            status, level, note = "unknown", f.level, ""
+            status, level, note, choices = "unknown", f.level, "", []
         fixes[f.id] = f
         rows[f.id] = {"id": f.id, "title": f.title, "summary": f.summary, "category": f.category,
                       "source": f.source, "level": level, "status": status, "scope": f.scope,
                       "reboot": f.reboot, "revertable": f.revert is not None, "steps": f.steps,
-                      "applicable": f.apply is not None, "note": note}
+                      "applicable": f.apply is not None, "note": note, "choices": choices}
     # Fixes that exclude each other: if one is applied, the other is not "available" but "conflict".
     for fid, row in rows.items():
         if row["status"] != "available":

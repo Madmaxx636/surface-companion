@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import automation, device, fixes, stress, sysfs, systemtest
+from .fixes import virtualcam
 from .fixes.base import Ctx
 from .hw import battery, book, camera, clocks, display, pen, perf, sleep, thermal
 from .pkg import community, distro as dist, nvidia, planner
@@ -121,6 +122,7 @@ def fast_state() -> dict:
         "thermal": {**_thermal_cache.get(thermal.state)},
         "clocks": clocks.state(),
         "battery": battery.state(),
+        "on_ac": automation.on_ac(),
         "sleep": sleep.state(),
         "book": book.state() if dev.is_book or dev.has_dtx else {"dtx": False, "dgpu": None},
     }
@@ -128,7 +130,9 @@ def fast_state() -> dict:
 
 def slow_state() -> dict:
     dev = get_device()
-    return _slow_cache.get(lambda: {"pen": pen.state(), "camera": camera.state(dev.model)})
+    return _slow_cache.get(lambda: {"pen": pen.state(), "camera": camera.state(dev.model, dev.sku, planner.active_session_users()),
+                                    "dtx": planner.dtx_status(dev),
+                                    "virtualcam": virtualcam.status(planner.active_session_users())})
 
 
 # ------------------------------------------------------------------ action implementations
@@ -241,7 +245,12 @@ def build(settings: Settings) -> dict[str, Action]:
         clash = fixes.conflict_for(f.id, _ctx())
         if clash:
             raise RuntimeError(clash)
-        f.apply(_ctx(), log)
+        opts = a.get("options") or {}
+        if not isinstance(opts, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in opts.items()):
+            raise ValueError("Invalid options")
+        ctx = _ctx()
+        ctx.options = dict(opts)                 # the fix itself checks these against what it detected
+        f.apply(ctx, log)
         return f"{f.title}: done" + (" (restart to finish)" if f.reboot else "")
 
     def revert_fix(a, log):
@@ -369,7 +378,9 @@ def build(settings: Settings) -> dict[str, Action]:
         "set_dgpu_power": Action(POLKIT_CONTROL, set_dgpu),
         "restart_touch": Action(POLKIT_CONTROL, lambda a: pen.restart_service()),
         "sleep_now": Action(POLKIT_CONTROL, lambda a: sleep.suspend_now(a.get("kind", "suspend"))),
-        "detach_clipboard": Action(POLKIT_DETACH, lambda a: book.detach()),
+        "detach_clipboard": Action(POLKIT_DETACH, lambda a: book.detach(bool(a.get("force", False)))),
+        "set_virtualcam": Action(POLKIT_CONTROL, lambda a: virtualcam.set_running(bool(a["on"]), planner.active_session_users())),
+        "get_dgpu_users": Action(POLKIT_READ, lambda a: book.dgpu_users()),
         # privileged jobs
         "apply_fix": Action(POLKIT_ADMIN, apply_fix, job=True),
         "revert_fix": Action(POLKIT_ADMIN, revert_fix, job=True),
