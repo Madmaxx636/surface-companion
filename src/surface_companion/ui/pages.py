@@ -447,6 +447,9 @@ class PerformancePage(Page):
         self.unavailable = label("This kernel doesn't expose a performance profile. The linux-surface kernel does.",
                                  "muted")
         self.body.addWidget(self.profiles)
+        self.ac_note = label("Changing the dGPU performance mode only takes effect on AC power.", "muted")
+        self.ac_note.hide()
+        self.body.addWidget(self.ac_note)
         self.auto_card = Card("Automatic: one profile per power source")
         self.auto_batt, self.auto_ac = QComboBox(), QComboBox()
         for cb, key in ((self.auto_batt, "battery"), (self.auto_ac, "ac")):
@@ -493,6 +496,7 @@ class PerformancePage(Page):
         ok = perf.get("available")
         self.profiles.setVisible(bool(ok))
         self.unavailable.setVisible(not ok)
+        self.ac_note.setVisible(bool(ok) and (st.get("device") or {}).get("family") == "book" and st.get("on_ac") is False)
         if ok:
             ovs = st.get("overrides") or {}
             ov, auto = ovs.get("profile", False), ovs.get("auto_profile", False)
@@ -695,6 +699,18 @@ class BookPage(Page):
                           "The screen releases a few seconds after you confirm.", "muted")
         c.add(self.hint)
         self.body.addWidget(c)
+        self.dtx_card = Card("Detach daemon")
+        self.dtx_pill = Pill("", "muted")
+        self.dtx_btn = button("Install", "primary", lambda: self.win.install(["dtx"]))
+        holder = QWidget()
+        hl = QHBoxLayout(holder)
+        hl.setContentsMargins(0, 0, 0, 0)
+        hl.addWidget(self.dtx_pill)
+        hl.addWidget(self.dtx_btn)
+        self.dtx_row = Row("surface-dtx-daemon", "", holder)
+        self.dtx_card.add(self.dtx_row)
+        self.dtx_card.hide()
+        self.body.addWidget(self.dtx_card)
         self.gpu = Card("Discrete GPU")
         self.gpu_text = label("")
         self.gpu.add(self.gpu_text)
@@ -707,10 +723,49 @@ class BookPage(Page):
         self.gpu.add(self.nv_row)
         self.body.addWidget(self.gpu)
 
+    def on_show(self):
+        self.b.call("get_slow_state", ok=self._got_slow, err=lambda m: None)
+
+    def _got_slow(self, s):
+        d = s.get("dtx")
+        self.dtx_card.setVisible(d is not None)
+        if d is None:
+            return
+        if not d["installed"]:
+            self.dtx_pill.set("Not installed", "muted")
+            self.dtx_btn.setText("Install")
+            self.dtx_btn.setVisible(True)
+            self.dtx_row.set_desc("Makes detaching fast and safe: it runs your unmount script first and shows a "
+                                  "notification when the latch releases.")
+        elif d["running"]:
+            self.dtx_pill.set("Running", "good")
+            self.dtx_btn.setVisible(False)
+            self.dtx_row.set_desc("")
+        else:
+            self.dtx_pill.set("Not running", "warn")
+            self.dtx_btn.setText("Enable services")
+            self.dtx_btn.setVisible(True)
+            st = d["state"]
+            bits = [f"{u.removesuffix('.service')}: {v}" for u, v in st["system"].items()]
+            bits += [f"{u.removesuffix('.service')} ({user}): {v}" for user, per in st["user"].items() for u, v in per.items()]
+            self.dtx_row.set_desc(" · ".join(bits))
+
     def detach(self):
-        if confirm(self, "Detach the screen?", "Save your work and eject anything plugged into the keyboard base.",
-                   "The screen unlocks a few seconds after you confirm.", "Detach", danger=True):
-            self.act("detach_clipboard", ok=lambda _: self.win.toast("Request sent. Wait for the latch to release."))
+        # ask the service first which programs have the NVIDIA GPU open; detaching under them can break it
+        self.b.call("get_dgpu_users", ok=self._detach_checked, err=lambda m: self._detach_checked([]))
+
+    def _detach_checked(self, users):
+        if users:
+            names = "\n".join(f"• {u['comm']} (pid {u['pid']})" for u in users[:12]) + ("\n• and more" if len(users) > 12 else "")
+            if not confirm(self, "The NVIDIA GPU is in use",
+                           "These programs are using the discrete GPU. Detaching now can leave the GPU and the "
+                           "touchscreen not working until you restart.", names, "Detach anyway", danger=True):
+                return
+        elif not confirm(self, "Detach the screen?", "Save your work and eject anything plugged into the keyboard base.",
+                         "The screen unlocks a few seconds after you confirm.", "Detach", danger=True):
+            return
+        self.act("detach_clipboard", {"force": bool(users)},
+                 ok=lambda _: self.win.toast("Request sent. Wait for the latch to release."))
 
     def update_state(self, st):
         bk = st["book"]
@@ -789,7 +844,7 @@ class PenPage(Page):
 # ------------------------------------------------------------------------------------------ cameras
 
 WIKI_STATUS = {"ok": ("Works", "good"), "partial": ("Partly works", "warn"), "none": ("Not supported yet", "bad"),
-               "unknown": ("Unknown", "muted")}
+               "unconfirmed": ("Unconfirmed", "warn"), "unknown": ("Unknown", "muted")}
 
 
 class CameraPage(Page):
@@ -810,6 +865,15 @@ class CameraPage(Page):
         r.addStretch(1)
         c.add_layout(r)
         self.body.addWidget(c)
+        self.vcam_card = Card("Virtual camera")
+        self.vcam_on = Toggle()
+        self.vcam_on.clicked.connect(lambda on: self.act("set_virtualcam", {"on": on}, ok=lambda _: self.on_show()))
+        self.vcam_row = Row("Share the camera as /dev/video42",
+                            "Programs that don't know libcamera can then use it as an ordinary webcam. Switch it off when "
+                            "you don't need it.", self.vcam_on)
+        self.vcam_card.add(self.vcam_row)
+        self.vcam_card.hide()
+        self.body.addWidget(self.vcam_card)
         self.community_host = self.adv(QWidget())
         self.community_box = QVBoxLayout(self.community_host)
         self.community_box.setContentsMargins(0, 0, 0, 0)
@@ -893,13 +957,24 @@ class CameraPage(Page):
 
     def _got(self, s):
         cam = s["camera"]
+        vc = s.get("virtualcam") or {"installed": False}
+        self.vcam_card.setVisible(bool(vc["installed"]))
+        if vc["installed"]:
+            self.vcam_on.set_silently(any(v == "active" for v in vc["active"].values()))
+            self.vcam_row.setEnabled(bool(vc["active"]))
+            if not vc["active"]:
+                self.vcam_row.set_desc("Nobody is logged in to run it for.")
         while self.rows.count():
             w = self.rows.takeAt(0).widget()
             if w:
                 w.deleteLater()
         txt, tone = WIKI_STATUS.get(cam["wiki_status"], WIKI_STATUS["unknown"])
         self.rows.addWidget(Row("Camera hardware", f"Image processor: {cam['isp']}. Status is what the linux-surface wiki reports "
-                                "for this model, not a test of your system.", Pill("Wiki: " + txt.lower(), tone)))
+                                "for this model, not a test of your system."
+                                + (f"\n{cam['note']}" if cam.get("note") else ""), Pill("Wiki: " + txt.lower(), tone)))
+        if cam.get("ir_supported") is False:
+            self.rows.addWidget(Row("IR camera (Windows Hello)", "The linux-surface wiki lists the infrared camera as "
+                                    "unsupported on this model.", Pill("Not supported", "bad")))
         nodes = cam["video_nodes"]
         self.rows.addWidget(Row("Camera devices found", ", ".join(f"{n['node']}: {n['name']}" for n in nodes) or "",
                                 Pill(f"{len(nodes)}" if nodes else "None", "good" if nodes else "bad")))
@@ -934,6 +1009,7 @@ class FixesPage(Page):
         self.hidden_note.hide()
         self.body.addWidget(self.hidden_note)
         self._fixes = []
+        self._choice_boxes: dict[str, QComboBox] = {}
 
     def on_show(self):
         self.b.call("get_fixes", ok=self.render, err=self.win.toast)
@@ -943,6 +1019,7 @@ class FixesPage(Page):
 
     def render(self, fx):
         self._fixes = fx
+        self._choice_boxes = {}
         while self.list.count():
             w = self.list.takeAt(0).widget()
             if w:
@@ -977,6 +1054,12 @@ class FixesPage(Page):
                 c.add(label(f["steps"]))
             row = QHBoxLayout()
             if f["applicable"] and not applied and f["status"] != "conflict":
+                if f.get("choices"):
+                    box = QComboBox()
+                    for ch in f["choices"]:
+                        box.addItem(ch["label"], ch["id"])
+                    self._choice_boxes[f["id"]] = box
+                    row.addWidget(box)
                 row.addWidget(button("Apply", "primary", lambda fx=f: self.apply(fx)))
             if applied and f["revertable"]:
                 row.addWidget(button("Undo", on_click=lambda fx=f: self.revert(fx)))
@@ -989,7 +1072,7 @@ class FixesPage(Page):
             c.add_layout(row)
             self.list.addWidget(c)
 
-    def _run(self, f, action):
+    def _run(self, f, action, options=None):
         if f["scope"] == "user":
             ctx = Ctx(Device(), dist.Distro())
             fix = fixes_mod.get(f["id"])
@@ -997,13 +1080,18 @@ class FixesPage(Page):
             lines = []
             self.b.run_local(lambda: fn(ctx, lines.append), ok=lambda _: self.on_show(), err=self.win.toast)
             return
-        self.win.run_job(f["title"], action, {"id": f["id"]}, lambda ok, msg: self.on_show())
+        args = {"id": f["id"]}
+        if options:
+            args["options"] = options
+        self.win.run_job(f["title"], action, args, lambda ok, msg: self.on_show())
 
     def apply(self, f):
+        box = self._choice_boxes.get(f["id"])
+        options = {"choice": box.currentData()} if box is not None else None
         if confirm(self, f["title"], f["summary"],
                    "This changes system files. You'll be asked for your password. You can undo it afterwards.",
                    "Apply"):
-            self._run(f, "apply_fix")
+            self._run(f, "apply_fix", options)
 
     def revert(self, f):
         if confirm(self, f["title"], "Undo this fix?", "", "Undo"):

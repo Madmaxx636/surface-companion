@@ -3,7 +3,7 @@ touches files it created itself (marked with MARK)."""
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
@@ -19,6 +19,7 @@ Log = Callable[[str], None]
 class Ctx:
     dev: Device
     distro: Distro
+    options: dict = field(default_factory=dict)      # what the user picked for a fix that offers choices
 
 
 @dataclass
@@ -39,6 +40,7 @@ class Fix:
     recommend: Callable[[Ctx], bool] | None = None   # promote optional -> recommended when true
     note: Callable[[Ctx], str] | None = None         # extra, situation-specific line shown with the fix
     conflicts: tuple[str, ...] = ()                  # ids of fixes that cannot be applied together with this one
+    choices: Callable[[Ctx], list[dict]] | None = None   # [{"id", "label"}] the user must pick from before applying
 
 
 def is_managed(path: str) -> bool:

@@ -68,11 +68,52 @@ def state() -> dict:
     return out
 
 
-def detach() -> None:
-    """Ask the embedded controller to release the clipboard latch."""
+def _dgpu_render_nodes(address: str) -> set[str]:
+    """/dev/dri/renderD* nodes that belong to the PCI device at `address`."""
+    return {f"/dev/dri/{d.name}" for d in sysfs.glob(f"/sys/bus/pci/devices/{address}/drm/renderD*")}
+
+
+def dgpu_users() -> list[dict]:
+    """Processes that have the discrete GPU open: its render node or any /dev/nvidia* node.
+
+    Reads /proc/<pid>/fd, so it only sees every process when run as root (the service does); processes it is not
+    allowed to look into are skipped quietly. Each entry is {"pid", "comm", "node"}.
+    """
+    g = dgpu()
+    if not g:
+        return []
+    wanted = _dgpu_render_nodes(g["address"])
+    found = []
+    for proc in sysfs.glob("/proc/[0-9]*"):
+        try:
+            fds = os.listdir(sysfs.p(proc / "fd"))
+        except OSError:                                    # permission denied, or the process just exited
+            continue
+        for fd in sorted(fds, key=lambda n: (not n.isdigit(), int(n) if n.isdigit() else 0, n)):    # stable order
+            try:
+                target = os.readlink(sysfs.p(proc / "fd" / fd))
+            except OSError:
+                continue
+            if target in wanted or target.startswith("/dev/nvidia"):
+                found.append({"pid": int(proc.name), "comm": sysfs.read(proc / "comm", "?") or "?", "node": target})
+                break
+    return sorted(found, key=lambda u: u["pid"])
+
+
+def detach(force: bool = False) -> None:
+    """Ask the embedded controller to release the clipboard latch.
+
+    Refuses while programs are using the discrete GPU (the GPU and touchscreen can break until a restart) unless
+    `force` is set.
+    """
     st = state()
     if st.get("mode") == "tablet":
         raise RuntimeError("The screen is already detached")
+    if not force:
+        users = dgpu_users()
+        if users:
+            names = ", ".join(f"{u['comm']} (pid {u['pid']})" for u in users[:8]) + (" and more" if len(users) > 8 else "")
+            raise RuntimeError(f"The discrete GPU is in use by {names}. Close them first, or detach anyway.")
     fd = _open()
     try:
         fcntl.ioctl(fd, LATCH_REQUEST)

@@ -12,7 +12,9 @@ from pathlib import Path
 
 from .. import sysfs
 from ..device import REBOOT_PCI_MODELS, MARVELL_MODELS, INTEL_12TH, PINCTRL_ICELAKE, PINCTRL_TIGERLAKE
-from ..hw import camera as hwcamera
+from ..hw import bluetooth, camera as hwcamera, sleep as _sleep, wireless
+from ..pkg import planner as _planner
+from . import virtualcam
 from . import bootloader
 from .base import Ctx, Fix, Log, is_managed, remove_managed, sh, write_managed
 
@@ -601,7 +603,80 @@ def _ipu3_apply(ctx: Ctx, log: Log) -> None:
         raise RuntimeError("Install the IPU3 firmware (ipu3-fw.bin) for your distribution")
 
 
+# ------------------------------------------------------------------ camera access: the video group
+
+VIDEO_ADDED = "/var/lib/surface-companion/video-group-added"      # who this app added, so Undo never removes anyone else
+
+
+def _desktop_users() -> list[str]:
+    return _planner.active_session_users()
+
+
+def _video_status() -> dict:
+    return hwcamera.video_group(_desktop_users())
+
+
+def _video_added() -> list[str]:
+    txt = sysfs.read(VIDEO_ADDED, "") or ""
+    return [ln.strip() for ln in txt.splitlines() if ln.strip() and not ln.startswith("#")]
+
+
+def _video_detect(ctx: Ctx) -> str:
+    return "applied" if _video_status()["in_group"] else "available"
+
+
+def _video_note(ctx: Ctx) -> str:
+    v = _video_status()
+    if v["user"] is None:
+        who = ", ".join(v["users"]) or "nobody"
+        return f"Can't tell which user to change (logged in: {who}). Log in as just that person and try again."
+    return f"Adds {v['user']} to the video group. Log out and back in afterwards for it to take effect."
+
+
+def _video_apply(ctx: Ctx, log: Log) -> None:
+    v = _video_status()
+    if v["user"] is None:
+        raise RuntimeError(_video_note(ctx))
+    if v["in_group"]:
+        log(f"{v['user']} is already in the video group; nothing to do")
+        return
+    sh(["usermod", "-aG", "video", v["user"]], log)
+    added = _video_added()
+    if v["user"] not in added:
+        added.append(v["user"])
+    write_managed(VIDEO_ADDED, "\n".join(added) + "\n")
+    log("Log out and back in for the new group to apply.")
+
+
+def _video_revert(ctx: Ctx, log: Log) -> None:
+    v = _video_status()
+    if v["user"] is None:
+        raise RuntimeError(_video_note(ctx))
+    added = _video_added()
+    if v["user"] not in added:
+        raise RuntimeError(f"{v['user']} was in the video group before this app, or was added some other way, so it "
+                           "is left alone.")
+    if v["in_group"]:
+        sh(["gpasswd", "-d", v["user"], "video"], log)
+    added = [u for u in added if u != v["user"]]
+    if added:
+        write_managed(VIDEO_ADDED, "\n".join(added) + "\n")
+    else:
+        remove_managed(VIDEO_ADDED)
+    log("Log out and back in for the change to apply.")
+
+
 # ------------------------------------------------------------------ the catalogue
+
+def _marvell_fw_detect(c: Ctx) -> str:
+    if sysfs.run(["pacman", "-Q", "linux-firmware-marvell"]).returncode == 0:
+        return "applied"
+    return "available" if sysfs.run(["pacman", "-Si", "linux-firmware-marvell"]).returncode == 0 else "not-needed"
+
+
+def _marvell_fw_apply(c: Ctx, log: Log) -> None:
+    sh(["pacman", "-S", "--needed", "--noconfirm", "linux-firmware-marvell"], log)
+
 
 def build() -> list[Fix]:
     surface = lambda c: c.dev.is_surface   # noqa: E731
@@ -627,6 +702,31 @@ def build() -> list[Fix]:
             applies=lambda c: surface(c) and c.dev.cpu_vendor == "intel" and bootloader.can_manage(),
             detect=_psr_detect, apply=_psr_apply, revert=_psr_revert,
             recommend=lambda c: c.dev.cpu_vendor == "intel" and c.dev.model_in(("Surface Laptop 3",)), reboot=True),
+        Fix("video-group", "Camera access: add your user to the video group",
+            "Some camera programs and libcamera need your user to be in the video group. Adds the person logged in "
+            "to it. Applies after you log out and back in.",
+            "Camera", WIKI + "Camera-Support", "optional",
+            applies=lambda c: surface(c) and bool(sysfs.glob("/sys/class/video4linux/video*")) and hwcamera.video_group_exists(),
+            detect=_video_detect, apply=_video_apply, revert=_video_revert, note=_video_note),
+        Fix("virtualcam", "Virtual camera for apps that don't support libcamera",
+            "Shares a Surface camera as an ordinary webcam (/dev/video42) through v4l2loopback and GStreamer, so "
+            "programs that don't know libcamera can use it. Pick the camera first; start and stop it from the Cameras "
+            "page. Needs libcamera and, on Fedora, RPM Fusion.",
+            "Camera", WIKI + "Camera-Support", "optional",
+            applies=lambda c: surface(c) and _ipu3(c) and virtualcam.available(c),
+            detect=virtualcam.detect, apply=virtualcam.apply, revert=virtualcam.revert, note=virtualcam.note,
+            choices=virtualcam.choices),
+        Fix("firefox-pipewire-camera", "Firefox can't see the camera",
+            "Firefox only uses libcamera cameras through PipeWire, and that is switched off by default. Shown when "
+            "libcamera is installed on a model whose camera needs it.",
+            "Camera", WIKI + "Camera-Support", "advisory",
+            applies=lambda c: surface(c) and _ipu3(c) and hwcamera.libcamera_installed(),
+            detect=lambda c: "available",
+            note=lambda c: "" if hwcamera.pipewire_libcamera_installed() else
+            "The PipeWire libcamera plugin isn't installed yet (pipewire-libcamera on Debian and Ubuntu, "
+            "pipewire-plugin-libcamera on Fedora). Install it first; without it this setting does nothing.",
+            steps="In Firefox 116 or newer, open about:config, set media.webrtc.camera.allow-pipewire to true, and "
+                  "restart Firefox. It needs the PipeWire libcamera plugin."),
         Fix("audio-automute", "Hiss from speakers with headphones plugged in",
             "Disables the audio chip's Auto-Mute Mode, which causes hiss on many Surface models.",
             "Audio", WIKI + "Known-Issues-and-FAQ", "optional",
@@ -713,20 +813,64 @@ def build() -> list[Fix]:
             applies=lambda c: surface(c) and sysfs.have("tlp") and sysfs.run(["systemctl", "is-active", "tlp"]).stdout.strip() == "active",
             detect=lambda c: "available",
             steps="Disable TLP (sudo systemctl disable --now tlp) and use power-profiles-daemon, or review its config."),
-        Fix("book2-wifi-bluetooth", "Wi-Fi unreliable with Bluetooth on (Surface Book 2)",
-            "The Marvell Wi-Fi card in the Surface Book 2 drops out when Bluetooth is enabled, and it does not support "
-            "WPA3.",
+        Fix("marvell-wifi-bluetooth", "Wi-Fi unreliable with Bluetooth on (2.4 GHz)",
+            "The Marvell Wi-Fi and Bluetooth card drops out when Bluetooth is on and Wi-Fi is connected on the 2.4 GHz "
+            "band. Shown only while both are true right now.",
             "Wi-Fi", WIKI + "Surface-Book-2", "advisory",
-            applies=lambda c: c.dev.model_in(("Surface Book 2",)), detect=lambda c: "available",
-            steps="Turn Bluetooth off when you don't need it, or use a 5 GHz network. Connect with WPA2; WPA3 is not "
-                  "supported by this card."),
+            applies=lambda c: c.dev.model_in(MARVELL_MODELS) and wireless.on_2ghz_with_bluetooth(),
+            detect=lambda c: "available",
+            steps="Turn Bluetooth off when you don't need it, or connect to the 5 GHz band of your network."),
+        Fix("marvell-ble-paired", "Paired Bluetooth Low Energy devices block power saving",
+            "The Marvell Wi-Fi and Bluetooth chip has a firmware bug: while any Bluetooth Low Energy device is paired "
+            "(paired, not connected), the whole system is stopped from saving power. Shown only when such devices are "
+            "paired.",
+            "Wi-Fi", WIKI + "Supported-Devices-and-Features", "advisory",
+            applies=lambda c: c.dev.model_in(MARVELL_MODELS) and bool(bluetooth.paired_le_devices()),
+            detect=lambda c: "available",
+            note=lambda c: "Paired Bluetooth Low Energy devices: " + ", ".join(
+                d["name"] for d in (bluetooth.paired_le_devices() or [])) + ".",
+            steps="For the best battery life, unpair Bluetooth Low Energy devices you don't need, including the Surface "
+                  "Pen (in your Bluetooth settings, or with bluetoothctl remove <address>)."),
+        Fix("marvell-wpa3", "Wi-Fi networks using WPA3 won't work well (Marvell card)",
+            "The Marvell Wi-Fi card does not support WPA3. Shown only when you have saved networks that use it.",
+            "Wi-Fi", WIKI + "Surface-Book-2", "advisory",
+            applies=lambda c: c.dev.model_in(MARVELL_MODELS) and bool(wireless.sae_connections()),
+            detect=lambda c: "available",
+            note=lambda c: "Saved networks using WPA3: " + ", ".join(wireless.sae_connections()) + ".",
+            steps="Switch those networks to WPA2 on your router, or turn on its WPA2/WPA3 transition mode so this card "
+                  "can connect with WPA2."),
+        Fix("book2-fedora-atomic", "Fedora Atomic hangs at boot (Surface Book 2)",
+            "Every Fedora Atomic variant (Silverblue, Kinoite, Bazzite, ...) hangs at the \"Switch Root\" stage on the "
+            "Surface Book 2, according to the linux-surface wiki.",
+            "Boot", WIKI + "Surface-Book-2", "advisory",
+            applies=lambda c: c.dev.model_in(("Surface Book 2",)) and c.distro.family == "fedora" and c.distro.immutable,
+            detect=lambda c: "available",
+            steps="This is tracked in Bazzite issue 3456 (https://github.com/ublue-os/bazzite/issues/3456). Until it is "
+                  "fixed, use a regular Fedora Workstation install on this model."),
+        Fix("marvell-firmware-arch", "Wi-Fi card not recognised (Arch: linux-firmware-marvell)",
+            "On Arch the Marvell Wi-Fi card needs the linux-firmware-marvell package, which is not always installed "
+            "with the base firmware.",
+            "Wi-Fi", WIKI + "Surface-Book-2", "recommended",
+            applies=lambda c: c.dev.model_in(MARVELL_MODELS) and c.distro.family == "arch" and sysfs.have("pacman"),
+            detect=_marvell_fw_detect, apply=_marvell_fw_apply, reboot=True),
+        Fix("book2-s2idle-only", "Suspend drains the battery (Surface Book 2)",
+            "This firmware only offers s2idle sleep, not deep sleep, and the battery drains faster than on Windows. There "
+            "is no confirmed fix. Shown only while s2idle is the only sleep mode.",
+            "Power", "https://github.com/linux-surface/linux-surface/issues/1562", "advisory",
+            applies=lambda c: c.dev.model_in(("Surface Book 2",)) and _sleep.state()["mem_sleep"]["modes"] == ["s2idle"],
+            detect=lambda c: "available",
+            steps="For long idle periods, hibernate instead (Power & Sleep, Hibernate now). It needs a swap partition or "
+                  "file at least as large as your RAM and a resume= kernel argument; follow your distribution's "
+                  "hibernation guide. One user in the linked issue reports losing under 1% overnight that way. The "
+                  "noapic kernel argument was tried there and leaves only one CPU core, so it is not recommended."),
         Fix("book-detach-gpu", "Detaching while the NVIDIA GPU is busy (Surface Book 2 and 3)",
             "If something is using the discrete GPU when you detach the screen, the GPU and the touchscreen can stop "
             "working until you restart. Reported from hands-on testing; not in the wiki.",
             "Graphics", WIKI + "Surface-Book-2", "advisory",
             applies=lambda c: c.dev.model_in(("Surface Book 2", "Surface Book 3")), detect=lambda c: "available",
             steps="Before detaching, close anything using the discrete GPU (games, CUDA jobs, video editors). Run "
-                  "nvidia-smi to see what is using it (this wakes the GPU for a moment)."),
+                  "nvidia-smi to see what is using it (this wakes the GPU for a moment). The wiki's guide to using the "
+                  "discrete GPU is the Surface Hotplug page: https://github.com/linux-surface/surface-hotplug/wiki"),
         Fix("book3-nvidia", "nvidia-smi cannot talk to the GPU (Surface Book 3)",
             "Usually Secure Boot refusing the unsigned NVIDIA module.",
             "Graphics", WIKI + "Surface-Book-3", "advisory",

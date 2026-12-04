@@ -811,14 +811,12 @@ def test_book_advisories_follow_the_existing_advisory_pattern(root, monkeypatch)
     b2 = ids_of("Surface Book 2", root, monkeypatch)
     b3 = ids_of("Surface Book 3", root, monkeypatch)
     sl3 = ids_of("Surface Laptop 3", root, monkeypatch)
-    assert b2["book2-wifi-bluetooth"]["level"] == "advisory" and b2["book2-wifi-bluetooth"]["applicable"] is False
-    assert "WPA2" in b2["book2-wifi-bluetooth"]["steps"] and "5 GHz" in b2["book2-wifi-bluetooth"]["steps"] \
-        and "Bluetooth" in b2["book2-wifi-bluetooth"]["steps"]
-    assert "book2-wifi-bluetooth" not in b3 and "book2-wifi-bluetooth" not in sl3
     for rows in (b2, b3):
         d = rows["book-detach-gpu"]
         assert d["level"] == "advisory" and d["applicable"] is False and "nvidia-smi" in d["steps"]
     assert "book-detach-gpu" not in sl3
+    # the Wi-Fi/Bluetooth advice is now a live check (see test_book2_marvell.py), so it is absent without a trigger
+    assert "marvell-wifi-bluetooth" not in b2 and "book2-wifi-bluetooth" not in b2
 
 
 # ---------------------------------------------------------------- conflicts in general

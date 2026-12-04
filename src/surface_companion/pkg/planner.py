@@ -234,6 +234,22 @@ def services_running(st: dict) -> bool:
         all(v == "active" for per in st["user"].values() for v in per.values()) and (bool(st["system"]) or bool(st["user"]))
 
 
+def dtx_installed() -> bool:
+    """surface-dtx-daemon is on the system (binary or unit file), whether or not it is running."""
+    units = ("/usr/lib/systemd/system", "/lib/systemd/system", "/etc/systemd/system")
+    return sysfs.have("surface-dtx-daemon") or any(sysfs.p(f"{u}/surface-dtx-daemon.service").exists() for u in units)
+
+
+def dtx_status(dev: Device) -> dict | None:
+    """None for devices without a detachable screen; otherwise whether the detach daemon is installed and running."""
+    if not (dev.is_book or dev.has_dtx):
+        return None
+    if not dtx_installed():
+        return {"installed": False}
+    st = service_states(catalog.by_id("dtx"))
+    return {"installed": True, "state": st, "running": services_running(st)}
+
+
 def _service_steps(selected: list[catalog.Component], plan: Plan) -> None:
     """After installing, turn the component's services on (system, and --user for whoever is logged in)."""
     for c in selected:
