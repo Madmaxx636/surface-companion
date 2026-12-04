@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
-Automatic fixes and repair after updates.
+### Automatic fixes and repair after updates
 
 - **Fixes are applied automatically, for every user.** The service applies the recommended fixes for this model, and
   any optional fix marked "Keep applied", a minute after start-up, once a day and after software updates. Per-user fixes
@@ -49,11 +49,22 @@ Automatic fixes and repair after updates.
   (`acpi_osi="Windows 2022"`), Laptop 4 AMD IOMMU and audio, Go 2 deep sleep, Go 1/2 SD reader and boot order,
   Go 1 UEFI 1.0.34.0, Surface 3 LTE SIM, Pro 9 Secured-core, Pro 8 UEFI and upside-down camera, Pro 10 Secure Boot
   keys, Laptop Studio 2 sleep hang (fix pending upstream), Studio touch after pen, Laptop 3 webcam MJPEG.
+- **New fix, Compressed swap in memory (zram) (recommended):** sets up zram with zram-generator, sized by installed
+  memory: all of RAM up to 8 GB, half from 8 to 16 GB, a quarter (at most 8 GB) above that; zstd, swap priority 100,
+  `vm.swappiness=180` and `vm.page-cluster=0`. With no disk swap at all it adds a 2 to 4 GB `/swapfile` behind zram
+  (ext4 and xfs only, and only with 10 GB left free). Any existing zram setup, including Fedora's default and a
+  `/etc/systemd/zram-generator.conf` you wrote, counts as applied and is left alone. Undo removes the config, the
+  sysctl file and the swap file and restores the kernel defaults; the package stays.
+- **New fix, Set up hibernation (optional):** creates `/swapfile-hibernate` as large as RAM (ext4, xfs or btrfs), adds
+  `resume=` and `resume_offset=` to the kernel command line and makes the initramfs resume (initramfs-tools and dracut
+  config; mkinitcpio needs a `resume` or `systemd` hook and says so). Refuses while Secure Boot keeps the kernel in
+  lockdown or with less than RAM plus 10 GB free, and rolls everything back if a step fails.
 - The Fixes page shows the switch, fixes waiting for a restart, held fixes and (in Advanced view) recent history with a
   "Check now" button.
 
-Surface Book 2 and Marvell 88W8897 support gaps (sources: linux-surface wiki, Surface-Book-2, Supported-Devices-and-Features
-and Camera-Support).
+### Surface Book 2 and Marvell 88W8897
+
+Sources: linux-surface wiki pages Surface-Book-2, Supported-Devices-and-Features and Camera-Support.
 
 - **Surface Book detach daemon:** the Surface Book page and System test now show whether `surface-dtx-daemon` is installed
   and running, with a button to enable it after installing.
@@ -81,7 +92,9 @@ and Camera-Support).
 - The NVIDIA detach advisory now links the Surface Hotplug wiki.
 - **Performance:** on a Surface Book on battery, a note says the dGPU performance mode only takes effect on AC power.
 
-Fixes found by hand-testing on a Surface Laptop 3 (Intel, Kubuntu 26.04, linux-surface 7.2.15-1-surface).
+### Wake, screen, keyboard and NVIDIA fixes
+
+Found by hand-testing on a Surface Laptop 3 (Intel, Kubuntu 26.04, linux-surface 7.2.15-1-surface).
 
 - **Fixed:** "Closing the lid wakes a sleeping device" (blacklists `surface_gpe`) was offered on every Surface that has
   the module, and on the Surface Laptop 3 it breaks lid wake. It is now offered only on the Surface Pro 4 and 5. If it
@@ -104,8 +117,7 @@ Fixes found by hand-testing on a Surface Laptop 3 (Intel, Kubuntu 26.04, linux-s
   Recommended from the Surface Laptop 3 on.
 - **New fix, Keyboard doesn't wake the device (Surface Book keyboard base):** the same for the Surface Book 2 and 3's
   USB keyboard base (Microsoft HID keyboard, built in). **Untested on hardware**; optional, never recommended.
-- **New advisories:** Surface Book 2 Wi-Fi is unreliable with Bluetooth on (use 5 GHz and WPA2); close anything using the
-  NVIDIA GPU before detaching a Surface Book 2 or 3.
+- **New advisory:** close anything using the NVIDIA GPU before detaching a Surface Book 2 or 3.
 - **Fixed, NVIDIA driver on Pascal GPUs:** the open kernel modules that `ubuntu-drivers` usually recommends do not
   support Pascal. For a GPU with a PCI id below 0x1e00, or any Surface Book 2, the plan now installs the proprietary 580
   branch (`nvidia-driver-580` and `nvidia-dkms-580`) whatever `ubuntu-drivers` recommends, and says why. Debian is refused
@@ -115,6 +127,13 @@ Fixes found by hand-testing on a Surface Laptop 3 (Intel, Kubuntu 26.04, linux-s
   `surface-dtx-daemon.service`, and `surface-dtx-userd.service` with `systemctl --user` for each person logged in (the
   next login if nobody is). The Software page shows whether they are running and offers "Enable services" if not.
 - Fix status can now be "Conflicts", shown without an Apply button.
+
+### Tested
+
+Installed as a .deb on a Surface Laptop 3 (Kubuntu, linux-surface 7.3.6): the service applied the missing keyboard-wake
+fix a minute after start, the apt hook started the repair unit, and turning keyboard wake off outside the app was put
+back by the repair unit. Everything else, including every fix for other models, is covered by unit tests with fake
+hardware only. The pacman and kernel-install hooks and the per-user login run have not been run on a real system.
 
 ## 0.3.0
 

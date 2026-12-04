@@ -21,7 +21,7 @@ import gi
 gi.require_version("Gio", "2.0")
 from gi.repository import Gio, GLib  # noqa: E402
 
-from .. import actions  # noqa: E402
+from .. import __version__, actions  # noqa: E402
 
 NAME = "org.surfacecompanion.Daemon"
 PATH = "/org/surfacecompanion/Daemon"
@@ -140,7 +140,7 @@ class Daemon:
 
         def bus_acquired(conn, name):
             self.conn = conn
-            conn.register_object(PATH, info, self.on_call, lambda *a: GLib.Variant("s", "0.3.0"), None)
+            conn.register_object(PATH, info, self.on_call, lambda *a: GLib.Variant("s", __version__), None)
             if self.bus_type == Gio.BusType.SYSTEM:
                 conn.signal_subscribe("org.freedesktop.login1", "org.freedesktop.login1.Manager", "PrepareForSleep",
                                       "/org/freedesktop/login1", None, Gio.DBusSignalFlags.NONE, self.on_login1)
