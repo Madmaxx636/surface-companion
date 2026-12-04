@@ -1,0 +1,6 @@
+#!/bin/sh
+# Managed by Surface Companion. After a kernel is added (Fedora and other kernel-install systems),
+# re-apply fixes once the package manager is done. Never fails the kernel install.
+[ "$1" = add ] || exit 0
+[ -d /run/systemd/system ] && systemctl start --no-block surface-companion-repair.service >/dev/null 2>&1
+exit 0

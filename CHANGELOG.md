@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+Automatic fixes and repair after updates.
+
+- **Fixes are applied automatically, for every user.** The service applies the recommended fixes for this model, and
+  any optional fix marked "Keep applied", a minute after start-up, once a day and after software updates. Per-user fixes
+  are applied by the app at each login, so accounts created later are covered too. On by default; switch it off on the
+  Fixes page (administrator password).
+- **Repair after updates:** apt (`/etc/apt/apt.conf.d/80surface-companion`), pacman (`/etc/pacman.d/hooks`) and
+  kernel-install (`/etc/kernel/install.d`) hooks start `surface-companion-repair.service`, which waits for the package
+  manager to finish, restores your saved settings and puts back any fix an update undid. On Fedora only new kernels
+  trigger it; the daily check covers other updates.
+- Undoing a fix by hand is remembered and the fix is not applied again until someone applies it by hand. A fix that
+  fails twice is held and shown with its error and a "Try again" button.
+- Fixes that need a restart are applied and announced in a notification; the computer is never restarted.
+- The Fixes page shows the switch, fixes waiting for a restart, held fixes and (in Advanced view) recent history with a
+  "Check now" button.
+
 Surface Book 2 and Marvell 88W8897 support gaps (sources: linux-surface wiki, Surface-Book-2, Supported-Devices-and-Features
 and Camera-Support).
 

@@ -1,0 +1,9 @@
+[Unit]
+Description=Surface Companion: re-apply fixes after a package update
+Documentation=https://github.com/Madmaxx636/surface-companion
+After=surface-companion.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/surface-companiond --repair
+Nice=10

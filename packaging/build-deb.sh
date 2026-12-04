@@ -35,6 +35,8 @@ f data/org.surfacecompanion.policy usr/share/polkit-1/actions/org.surfacecompani
 f data/org.surfacecompanion.Daemon.conf usr/share/dbus-1/system.d/org.surfacecompanion.Daemon.conf
 f data/org.surfacecompanion.Daemon.service usr/share/dbus-1/system-services/org.surfacecompanion.Daemon.service
 f data/surface-companion.service usr/lib/systemd/system/surface-companion.service
+f data/surface-companion-repair.service usr/lib/systemd/system/surface-companion-repair.service
+f data/hooks/apt-80surface-companion etc/apt/apt.conf.d/80surface-companion
 f data/surface-companion.desktop usr/share/applications/surface-companion.desktop
 f data/surface-companion-autostart.desktop etc/xdg/autostart/surface-companion.desktop
 f data/surface-companion.svg usr/share/icons/hicolor/scalable/apps/surface-companion.svg
@@ -106,7 +108,7 @@ Description: Control and fix Microsoft Surface hardware on Linux
  A small root service applies changes and asks polkit before each one. The
  window looks the same on every desktop environment.
 C
-echo "/etc/xdg/autostart/surface-companion.desktop" > "$ctl/conffiles"
+printf '%s\n' /etc/xdg/autostart/surface-companion.desktop /etc/apt/apt.conf.d/80surface-companion > "$ctl/conffiles"
 
 cat > "$ctl/postinst" <<'S'
 #!/bin/sh

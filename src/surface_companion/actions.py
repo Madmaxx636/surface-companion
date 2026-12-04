@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import automation, device, fixes, stress, sysfs, systemtest
-from .fixes import virtualcam
+from .fixes import auto as autofix, virtualcam
 from .fixes.base import Ctx
 from .hw import battery, book, camera, clocks, display, pen, perf, sleep, thermal
 from .pkg import community, distro as dist, nvidia, planner
@@ -141,6 +141,25 @@ def _ctx() -> Ctx:
     return Ctx(get_device(), get_distro())
 
 
+def run_background(settings: "Settings", reason: str, log: Log | None = None) -> list[dict]:
+    """The background job: wait for the package manager, put saved settings back, then apply and repair fixes.
+    Runs at boot, once a day, after package updates (surface-companion-repair.service) and on request."""
+    import sys
+    log = log or (lambda line: sys.stderr.write(f"auto-fix ({reason}): {line}\n"))
+    if not autofix.load(autofix.system_state_path())["enabled"]:
+        log("Automatic fixes are off.")
+        return []
+    if not autofix.wait_for_package_manager():
+        log("The package manager stayed busy; trying again later.")
+        return []
+    for e in settings.reapply():
+        log(f"setting not restored: {e}")
+    with autofix.lock():
+        global _dev_cache, _distro_cache
+        _dev_cache, _distro_cache = _TTL(3600), _TTL(3600)      # an update may have changed the kernel or distro
+        return autofix.run(_ctx(), "system", autofix.system_state_path(), log)
+
+
 def diagnostics(log: Log, out_dir: str | Path | None = None) -> str:
     """Collect a support bundle; same spirit as the project's scripts/diagnostics.sh."""
     stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -250,15 +269,38 @@ def build(settings: Settings) -> dict[str, Action]:
             raise ValueError("Invalid options")
         ctx = _ctx()
         ctx.options = dict(opts)                 # the fix itself checks these against what it detected
-        f.apply(ctx, log)
+        with autofix.lock():
+            f.apply(ctx, log)
+        autofix.record_manual_apply(autofix.system_state_path(), f.id, opts)
         return f"{f.title}: done" + (" (restart to finish)" if f.reboot else "")
 
     def revert_fix(a, log):
         f = fixes.get(a["id"])
         if not f.revert:
             raise RuntimeError("This fix cannot be undone from here")
-        f.revert(_ctx(), log)
+        with autofix.lock():
+            f.revert(_ctx(), log)
+        autofix.record_manual_revert(autofix.system_state_path(), f.id)     # never put back automatically
         return f"{f.title}: undone"
+
+    def get_autofix(a):
+        return autofix.summary(autofix.system_state_path())
+
+    def set_autofix(a):
+        autofix.set_enabled(autofix.system_state_path(), bool(a["enabled"]))
+
+    def set_fix_keep(a):
+        f = fixes.get(str(a["id"]))
+        if f.level == "advisory" or not f.apply:
+            raise ValueError("Only fixes the app can apply can be kept applied")
+        autofix.set_keep(autofix.system_state_path(), f.id, bool(a["keep"]))
+
+    def retry_fix(a):
+        autofix.clear_failure(autofix.system_state_path(), str(a["id"]))
+
+    def run_autofix(a, log):
+        events = run_background(settings, "requested", log)
+        return f"{len(events)} change{'s' if len(events) != 1 else ''}" if events else "Nothing to do."
 
     def do_install(a, log):
         plan = planner.plan_install(a["ids"], get_device(), get_distro())
@@ -382,6 +424,11 @@ def build(settings: Settings) -> dict[str, Action]:
         "set_virtualcam": Action(POLKIT_CONTROL, lambda a: virtualcam.set_running(bool(a["on"]), planner.active_session_users())),
         "get_dgpu_users": Action(POLKIT_READ, lambda a: book.dgpu_users()),
         # privileged jobs
+        "get_autofix": Action(POLKIT_READ, get_autofix),
+        "set_autofix": Action(POLKIT_ADMIN, set_autofix),
+        "set_fix_keep": Action(POLKIT_ADMIN, set_fix_keep),
+        "retry_fix": Action(POLKIT_ADMIN, retry_fix),
+        "run_autofix": Action(POLKIT_ADMIN, run_autofix, job=True),
         "apply_fix": Action(POLKIT_ADMIN, apply_fix, job=True),
         "revert_fix": Action(POLKIT_ADMIN, revert_fix, job=True),
         "install": Action(POLKIT_ADMIN, do_install, job=True),
