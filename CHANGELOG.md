@@ -15,6 +15,18 @@ Automatic fixes and repair after updates.
 - Undoing a fix by hand is remembered and the fix is not applied again until someone applies it by hand. A fix that
   fails twice is held and shown with its error and a "Try again" button.
 - Fixes that need a restart are applied and announced in a notification; the computer is never restarted.
+- **New fix, Fedora boots the wrong kernel after updates (recommended):** installs and enables linux-surface's
+  `linux-surface-default-watchdog.path`, which sets the surface kernel back as the default when `/boot` changes.
+  Undo disables the unit and leaves the package.
+- **New fix, CPU microcode and firmware packages (recommended):** installs the microcode and `linux-firmware` packages
+  the wiki asks for, only the missing ones (Debian, Ubuntu, Fedora and Arch names).
+- **New fix, Surface Book detach daemon on for everyone (recommended on Book 2 and 3):** installs
+  `surface-dtx-daemon` when the linux-surface repository is set up, enables it and enables its per-user helper for
+  every account with `systemctl --global`.
+- **New fix, Clock is wrong after starting Windows (optional):** `timedatectl set-local-rtc 1`, shown only when a
+  Windows boot loader is found. Undo sets it back to UTC.
+- **New fix, Firefox touch scrolling on X11 (optional):** adds `MOZ_USE_XINPUT2=1` to `/etc/environment` with a marker
+  line; undo removes only those two lines and refuses to touch a setting you added yourself.
 - The Fixes page shows the switch, fixes waiting for a restart, held fixes and (in Advanced view) recent history with a
   "Check now" button.
 

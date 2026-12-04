@@ -14,7 +14,7 @@ from .. import sysfs
 from ..device import REBOOT_PCI_MODELS, MARVELL_MODELS, INTEL_12TH, PINCTRL_ICELAKE, PINCTRL_TIGERLAKE
 from ..hw import bluetooth, camera as hwcamera, sleep as _sleep, wireless
 from ..pkg import planner as _planner
-from . import virtualcam
+from . import general, virtualcam
 from . import bootloader
 from .base import Ctx, Fix, Log, is_managed, remove_managed, sh, write_managed
 
@@ -793,6 +793,38 @@ def build() -> list[Fix]:
             "Thermals", WIKI + "Thermald-setup-and-configuration", "optional",
             applies=lambda c: surface(c) and c.dev.cpu_vendor == "intel" and sysfs.have("thermald"),
             detect=_thermal_detect, apply=_thermal_apply, revert=_thermal_revert),
+        Fix("fedora-default-kernel", "Fedora boots the wrong kernel after updates",
+            "A Fedora kernel update can become the default and boot instead of the linux-surface kernel. The "
+            "linux-surface watchdog watches /boot and sets the surface kernel back as the default.",
+            "Boot", general.WIKI_SETUP, "recommended",
+            applies=lambda c: surface(c) and general.watchdog_applies(c),
+            detect=general.watchdog_detect, apply=general.watchdog_apply, revert=general.watchdog_revert),
+        Fix("base-packages", "CPU microcode and firmware packages",
+            "The wiki asks every install to have the CPU microcode and linux-firmware packages for security "
+            "and hardware fixes.",
+            "Packages", general.WIKI_SETUP, "recommended",
+            applies=lambda c: surface(c) and bool(general.base_packages(c)),
+            detect=general.base_detect, apply=general.base_apply, note=general.base_note, reboot=True),
+        Fix("book-dtx", "Surface Book detach daemon on for everyone",
+            "Installs surface-dtx-daemon if needed and enables it, plus its per-user helper for every account "
+            "(including ones made later), so detaching the screen is fast and safe.",
+            "Surface Book", WIKI + "Surface-Book-2", "recommended",
+            applies=lambda c: c.dev.model_in(("Surface Book 2", "Surface Book 3")) and
+            (_planner.dtx_installed() or _planner.repo_present(c.distro)),
+            detect=general.dtx_detect, apply=general.dtx_apply, revert=general.dtx_revert),
+        Fix("dualboot-clock", "Clock is wrong after starting Windows",
+            "Windows keeps the hardware clock in local time and Linux in UTC, so the time jumps when you switch. "
+            "This makes Linux use local time too. Only shown when Windows is installed.",
+            "Boot", general.WIKI_SETUP, "optional",
+            applies=lambda c: surface(c) and general.windows_installed() and sysfs.have("timedatectl"),
+            detect=general.rtc_detect, apply=general.rtc_apply, revert=general.rtc_revert),
+        Fix("firefox-x11-touch", "Firefox touch scrolling on X11",
+            "In an X11 session Firefox treats touch as a mouse, so dragging selects text instead of scrolling. "
+            "Adds MOZ_USE_XINPUT2=1 to /etc/environment. Wayland sessions don't need it. Log out and back in "
+            "after applying.",
+            "Input", general.WIKI_SETUP, "optional",
+            applies=lambda c: surface(c) and general.firefox_installed() and general.has_touchscreen(),
+            detect=general.xinput2_detect, apply=general.xinput2_apply, revert=general.xinput2_revert),
         Fix("ipu3-firmware", "Camera firmware missing (IPU3)",
             "Installs ipu3-fw.bin, which the Intel camera processor needs to load at boot.",
             "Camera", WIKI + "Camera-Support", "recommended",
