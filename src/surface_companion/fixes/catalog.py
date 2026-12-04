@@ -14,7 +14,7 @@ from .. import sysfs
 from ..device import REBOOT_PCI_MODELS, MARVELL_MODELS, INTEL_12TH, PINCTRL_ICELAKE, PINCTRL_TIGERLAKE
 from ..hw import bluetooth, camera as hwcamera, sleep as _sleep, wireless
 from ..pkg import planner as _planner
-from . import general, models, virtualcam
+from . import general, memory, models, virtualcam
 from . import bootloader
 from .base import Ctx, Fix, Log, is_managed, remove_managed, sh, write_managed
 
@@ -820,6 +820,21 @@ def build() -> list[Fix]:
             applies=lambda c: c.dev.model_in(("Surface Book 2", "Surface Book 3")) and
             (_planner.dtx_installed() or _planner.repo_present(c.distro)),
             detect=general.dtx_detect, apply=general.dtx_apply, revert=general.dtx_revert),
+        Fix("zram-swap", "Compressed swap in memory (zram)",
+            "Sets up zram, a compressed swap area in RAM that keeps the system responsive when memory runs low, sized "
+            "for this device: all of RAM up to 8 GB, half from 8 to 16 GB, a quarter (at most 8 GB) above that. Adds a "
+            "small swap file behind it when there is no disk swap. Systems that already have zram are left alone.",
+            "Memory", "https://github.com/systemd/zram-generator", "recommended",
+            applies=lambda c: surface(c) and memory.zram_applies(c),
+            detect=memory.zram_detect, apply=memory.zram_apply, revert=memory.zram_revert, note=memory.zram_note),
+        Fix("hibernate-swap", "Set up hibernation",
+            "Creates a swap file as large as RAM, adds resume= and resume_offset= to the kernel command line and "
+            "makes the initramfs resume from it, so Hibernate works. Useful where sleep drains the battery (for "
+            "example the Surface Book 2). Doesn't work while Secure Boot keeps the kernel in lockdown.",
+            "Power", WIKI + "Surface-Book-2", "optional",
+            applies=lambda c: surface(c) and memory.hibernate_applies(c),
+            detect=memory.hibernate_detect, apply=memory.hibernate_apply, revert=memory.hibernate_revert,
+            note=memory.hibernate_note, reboot=True),
         Fix("dualboot-clock", "Clock is wrong after starting Windows",
             "Windows keeps the hardware clock in local time and Linux in UTC, so the time jumps when you switch. "
             "This makes Linux use local time too. Only shown when Windows is installed.",
