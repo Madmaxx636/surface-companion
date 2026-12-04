@@ -26,6 +26,8 @@ from .. import actions  # noqa: E402
 NAME = "org.surfacecompanion.Daemon"
 PATH = "/org/surfacecompanion/Daemon"
 IFACE = "org.surfacecompanion.Daemon1"
+BOOT_DELAY = 60
+DAILY = 24 * 3600
 XML = f"""
 <node>
   <interface name="{IFACE}">
@@ -116,6 +118,16 @@ class Daemon:
         self.settings.tick_all()          # automatic profile and keyboard backlight timeout; no-ops unless enabled
         return True
 
+    def _autofix(self, reason: str) -> bool:
+        """Run the background fix job in a thread so the bus stays responsive. Returns True (keep the timer)."""
+        def go():
+            try:
+                actions.run_background(self.settings, reason)
+            except Exception:  # noqa: BLE001 - never take the service down
+                sys.stderr.write(traceback.format_exc())
+        threading.Thread(target=go, daemon=True).start()
+        return True
+
     # -- sleep/resume: firmware often resets performance mode, so put saved settings back
     def on_login1(self, conn, sender, path, iface, signal, params):
         if signal == "PrepareForSleep" and not params.unpack()[0]:
@@ -138,6 +150,9 @@ class Daemon:
                 sys.stderr.write(f"reapply at start: {e}\n")
             self.settings.kbd.start_if_configured()
             GLib.timeout_add_seconds(1, self._tick)
+            # Automatic fixes: a minute after start (boot or install), then once a day.
+            GLib.timeout_add_seconds(BOOT_DELAY, lambda: self._autofix("start") and False)
+            GLib.timeout_add_seconds(DAILY, lambda: self._autofix("daily"))
 
         def name_lost(conn, name):
             sys.stderr.write(f"Could not own {name}\n")
@@ -151,7 +166,12 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="surface-companiond")
     ap.add_argument("--session", action="store_true", help="use the session bus (development)")
     ap.add_argument("--insecure-no-auth", action="store_true", help="skip polkit (development only)")
+    ap.add_argument("--repair", action="store_true",
+                    help="apply and repair fixes once, then exit (run by surface-companion-repair.service after updates)")
     a = ap.parse_args(argv)
+    if a.repair:
+        actions.run_background(actions.Settings(), "after update", lambda line: print(line, flush=True))
+        return
     if a.insecure_no_auth and not a.session:
         sys.exit("--insecure-no-auth is only allowed together with --session")
     Daemon(Gio.BusType.SESSION if a.session else Gio.BusType.SYSTEM, a.insecure_no_auth).run()

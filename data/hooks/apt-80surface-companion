@@ -1,0 +1,2 @@
+// Managed by Surface Companion. Re-applies its fixes once the package manager is done.
+DPkg::Post-Invoke { "if [ -d /run/systemd/system ] && command -v systemctl >/dev/null; then systemctl start --no-block surface-companion-repair.service || true; fi"; };

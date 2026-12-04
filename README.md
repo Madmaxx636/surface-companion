@@ -23,7 +23,7 @@ One app to control, fix and keep up to date a Microsoft Surface running Linux. I
 | Touch & pen | Detect touchscreen and pen, restart `iptsd`, install touch support |
 | Cameras | Which camera hardware you have, whether drivers, firmware and libcamera are in place, install camera support, a camera access (video group) fix, an optional virtual camera (v4l2loopback) with an on/off switch, IR cameras marked unsupported where they are, and (behind a warning) community camera drivers |
 | Surface Book | Detach the screen (warns first if the NVIDIA GPU is in use), see tablet/laptop/studio mode, detach daemon status, discrete GPU power, install NVIDIA's driver (DKMS, with a Secure Boot terminal route) |
-| Fixes | Known workarounds from the linux-surface wiki, only the ones that apply to your model, each undoable; live Wi-Fi/Bluetooth/WPA3 advisories for the Marvell card |
+| Fixes | Known workarounds from the linux-surface wiki, only the ones that apply to your model, each undoable, kept applied automatically and repaired after updates; live Wi-Fi/Bluetooth/WPA3 advisories for the Marvell card |
 | System test | 18 read-only health checks, hands-on tests (keyboard, mouse/touchpad/touch, speakers, ports, camera, Surface Book detach or Type Cover), a CPU stress test with a heat cut-off, and a copyable report |
 | Software & updates | Add the linux-surface repository, install the kernel and drivers, check for and apply updates |
 
@@ -31,6 +31,14 @@ A tray icon gives one-click performance profile switching.
 
 **First run.** The app scans your Surface, shows what it found (hardware, kernel running/installed/available, fixes that
 apply), offers to set things up, and gives a short guided tour. Reopen it from "Setup and tour..." at the bottom left.
+
+**Fixes stay applied, for everyone.** The service applies the recommended fixes for your model, plus any optional fix
+you mark "Keep applied", by itself: a minute after start-up, once a day, and after every software update (apt, pacman
+and kernel-install hooks start `surface-companion-repair.service` once the package manager is done). If an update undid
+a fix the app applied, it is put back. Per-user fixes are applied at each login, so accounts created later get them
+too. It never restarts the computer: fixes that need a restart are applied and you get a notification. Undoing a fix by
+hand means it is not applied again; a fix that fails twice stops being tried and is listed on the Fixes page. This is on
+from install; turn it off with "Apply fixes automatically" on the Fixes page (asks for the administrator password).
 
 **You stay in charge of what the app controls.** Every override has a "System" choice (performance profile, sleep,
 brightness, charge limit, GPU power) that hands control back to your desktop and firmware.

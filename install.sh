@@ -30,6 +30,10 @@ if [[ $mode == uninstall ]]; then
         /usr/share/dbus-1/system.d/org.surfacecompanion.Daemon.conf \
         /usr/share/dbus-1/system-services/org.surfacecompanion.Daemon.service \
         /usr/lib/systemd/system/surface-companion.service \
+        /usr/lib/systemd/system/surface-companion-repair.service \
+        /etc/apt/apt.conf.d/80surface-companion \
+        /etc/pacman.d/hooks/surface-companion.hook \
+        /etc/kernel/install.d/95-surface-companion.install \
         /usr/share/applications/surface-companion.desktop \
         /etc/xdg/autostart/surface-companion.desktop \
         /usr/share/icons/hicolor/scalable/apps/surface-companion.svg
@@ -69,6 +73,11 @@ install -Dm644 "$here/data/org.surfacecompanion.policy" /usr/share/polkit-1/acti
 install -Dm644 "$here/data/org.surfacecompanion.Daemon.conf" /usr/share/dbus-1/system.d/org.surfacecompanion.Daemon.conf
 install -Dm644 "$here/data/org.surfacecompanion.Daemon.service" /usr/share/dbus-1/system-services/org.surfacecompanion.Daemon.service
 install -Dm644 "$here/data/surface-companion.service" /usr/lib/systemd/system/surface-companion.service
+install -Dm644 "$here/data/surface-companion-repair.service" /usr/lib/systemd/system/surface-companion-repair.service
+# Repair after updates: each package manager starts surface-companion-repair.service when it is done.
+command -v apt-get >/dev/null && install -Dm644 "$here/data/hooks/apt-80surface-companion" /etc/apt/apt.conf.d/80surface-companion
+command -v pacman >/dev/null && install -Dm644 "$here/data/hooks/pacman-surface-companion.hook" /etc/pacman.d/hooks/surface-companion.hook
+command -v kernel-install >/dev/null && install -Dm755 "$here/data/hooks/kernel-install-95-surface-companion.install" /etc/kernel/install.d/95-surface-companion.install
 install -Dm644 "$here/data/surface-companion.desktop" /usr/share/applications/surface-companion.desktop
 install -Dm644 "$here/data/surface-companion-autostart.desktop" /etc/xdg/autostart/surface-companion.desktop
 install -Dm644 "$here/data/surface-companion.svg" /usr/share/icons/hicolor/scalable/apps/surface-companion.svg

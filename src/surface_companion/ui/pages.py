@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import subprocess
+import time
 from pathlib import Path
 
 from PyQt6.QtCore import Qt
@@ -1000,6 +1001,26 @@ class FixesPage(Page):
                 "to your device are shown. Each one can be undone.")
 
     def build(self):
+        self.auto_card = Card("Automatic fixes")
+        self.auto_on = Toggle()
+        self.auto_on.clicked.connect(self._auto_toggled)
+        self.auto_row = Row("Apply fixes automatically",
+                            "Keeps the recommended fixes for this model, and any you mark “Keep applied”, in place for "
+                            "everyone who uses this computer. Checks after start-up, after every software update and "
+                            "once a day, and puts back fixes an update undid. Never restarts the computer. Undoing a "
+                            "fix stops it being applied again.", self.auto_on)
+        self.auto_card.add(self.auto_row)
+        self.auto_restart = label("", "warn")
+        self.auto_restart.hide()
+        self.auto_card.add(self.auto_restart)
+        self.auto_held = QVBoxLayout()
+        self.auto_card.add_layout(self.auto_held)
+        self.auto_hist = self.adv(label("", "muted"))
+        self.auto_card.add(self.auto_hist)
+        self.auto_now = self.adv(button("Check now", on_click=self._auto_now))
+        self.auto_card.add(self.auto_now)
+        self.body.addWidget(self.auto_card)
+        self._auto = {}
         self.list = QVBoxLayout()
         self.list.setSpacing(12)
         self.body.addLayout(self.list)
@@ -1012,10 +1033,52 @@ class FixesPage(Page):
         self._choice_boxes: dict[str, QComboBox] = {}
 
     def on_show(self):
+        self.b.call("get_autofix", ok=self._got_auto, err=lambda m: None)
         self.b.call("get_fixes", ok=self.render, err=self.win.toast)
 
     def mode_changed(self):
         self.render(self._fixes)
+
+    # -- automatic fixes
+    def _got_auto(self, a: dict):
+        self._auto = a or {}
+        self.auto_on.setChecked(bool(self._auto.get("enabled", True)))
+        titles = {f["id"]: f["title"] for f in self._fixes}
+        pend = self._auto.get("restart") or []
+        self.auto_restart.setVisible(bool(pend))
+        self.auto_restart.setText("Restart to finish: " + ", ".join(titles.get(i, i) for i in pend) + ".")
+        while self.auto_held.count():
+            it = self.auto_held.takeAt(0)
+            w = it.widget()
+            if w:
+                w.deleteLater()
+        for fid in self._auto.get("held") or []:
+            last = next((e for e in reversed(self._auto.get("history") or []) if e["id"] == fid), {})
+            w = Row(f"Not applied: {titles.get(fid, fid)}",
+                    "Failed twice, so it is no longer tried automatically. " + (last.get("msg") or ""),
+                    button("Try again", on_click=lambda _=False, i=fid: self._retry(i)))
+            self.auto_held.addWidget(w)
+        hist = (self._auto.get("history") or [])[-5:]
+        words = {"applied": "Applied", "repaired": "Put back", "failed": "Failed", "held": "Stopped trying"}
+        self.auto_hist.setText("Recent: " + "; ".join(
+            f"{time.strftime('%d %b %H:%M', time.localtime(e['t']))} {words.get(e['event'], e['event'])} "
+            f"{e['title']}" for e in reversed(hist)) if hist else "Nothing applied automatically yet.")
+        if self._fixes:
+            self.render(self._fixes)
+
+    def _auto_toggled(self):
+        on = self.auto_on.isChecked()
+        self.b.call("set_autofix", {"enabled": on}, ok=lambda _: self.on_show(),
+                    err=lambda m: (self.auto_on.setChecked(not on), self.win.toast(m)))
+
+    def _auto_now(self):
+        self.win.run_job("Checking fixes", "run_autofix", {}, lambda ok, msg: self.on_show())
+
+    def _retry(self, fid):
+        self.b.call("retry_fix", {"id": fid}, ok=lambda _: self._auto_now(), err=self.win.toast)
+
+    def _keep(self, f, on: bool):
+        self.b.call("set_fix_keep", {"id": f["id"], "keep": on}, ok=lambda _: self.on_show(), err=self.win.toast)
 
     def render(self, fx):
         self._fixes = fx
@@ -1063,6 +1126,14 @@ class FixesPage(Page):
                 row.addWidget(button("Apply", "primary", lambda fx=f: self.apply(fx)))
             if applied and f["revertable"]:
                 row.addWidget(button("Undo", on_click=lambda fx=f: self.revert(fx)))
+            if f["applicable"] and f["level"] == "optional" and f["status"] in ("available", "applied"):
+                kb = QCheckBox("Keep applied")
+                kb.setToolTip("Apply this fix automatically for everyone, and put it back if an update undoes it.")
+                kb.setChecked(f["id"] in (self._auto.get("keep") or []))
+                kb.toggled.connect(lambda on, fx=f: self._keep(fx, on))
+                row.addWidget(kb)
+            if f["id"] in (self._auto.get("declined") or []) and f["level"] == "recommended" and not applied:
+                row.addWidget(label("Undone by hand: not applied automatically", "muted"))
             lk = QLabel(f"<a href='{f['source']}'>Source</a>")
             lk.setOpenExternalLinks(True)
             row.addStretch(1)
@@ -1078,7 +1149,13 @@ class FixesPage(Page):
             fix = fixes_mod.get(f["id"])
             fn = fix.apply if action == "apply_fix" else fix.revert
             lines = []
-            self.b.run_local(lambda: fn(ctx, lines.append), ok=lambda _: self.on_show(), err=self.win.toast)
+
+            def go():
+                from ..fixes import auto
+                fn(ctx, lines.append)
+                rec = auto.record_manual_apply if action == "apply_fix" else auto.record_manual_revert
+                rec(auto.user_state_path(), fix.id)
+            self.b.run_local(go, ok=lambda _: self.on_show(), err=self.win.toast)
             return
         args = {"id": f["id"]}
         if options:

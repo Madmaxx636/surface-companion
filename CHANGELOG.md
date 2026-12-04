@@ -2,6 +2,56 @@
 
 ## Unreleased
 
+Automatic fixes and repair after updates.
+
+- **Fixes are applied automatically, for every user.** The service applies the recommended fixes for this model, and
+  any optional fix marked "Keep applied", a minute after start-up, once a day and after software updates. Per-user fixes
+  are applied by the app at each login, so accounts created later are covered too. On by default; switch it off on the
+  Fixes page (administrator password).
+- **Repair after updates:** apt (`/etc/apt/apt.conf.d/80surface-companion`), pacman (`/etc/pacman.d/hooks`) and
+  kernel-install (`/etc/kernel/install.d`) hooks start `surface-companion-repair.service`, which waits for the package
+  manager to finish, restores your saved settings and puts back any fix an update undid. On Fedora only new kernels
+  trigger it; the daily check covers other updates.
+- Undoing a fix by hand is remembered and the fix is not applied again until someone applies it by hand. A fix that
+  fails twice is held and shown with its error and a "Try again" button.
+- Fixes that need a restart are applied and announced in a notification; the computer is never restarted.
+- **New fix, Fedora boots the wrong kernel after updates (recommended):** installs and enables linux-surface's
+  `linux-surface-default-watchdog.path`, which sets the surface kernel back as the default when `/boot` changes.
+  Undo disables the unit and leaves the package.
+- **New fix, CPU microcode and firmware packages (recommended):** installs the microcode and `linux-firmware` packages
+  the wiki asks for, only the missing ones (Debian, Ubuntu, Fedora and Arch names).
+- **New fix, Surface Book detach daemon on for everyone (recommended on Book 2 and 3):** installs
+  `surface-dtx-daemon` when the linux-surface repository is set up, enables it and enables its per-user helper for
+  every account with `systemctl --global`.
+- **New fix, Clock is wrong after starting Windows (optional):** `timedatectl set-local-rtc 1`, shown only when a
+  Windows boot loader is found. Undo sets it back to UTC.
+- **New fix, Firefox touch scrolling on X11 (optional):** adds `MOZ_USE_XINPUT2=1` to `/etc/environment` with a marker
+  line; undo removes only those two lines and refuses to touch a setting you added yourself.
+- **Per-model fixes from the wiki's device pages** (optional unless noted, and each marked "Untested on hardware"
+  where it comes from a single user's report):
+  - Surface Pro 9 and Laptop 6: `pci=hpiosize=0` for the ACPI "No handler or method for GPE" flood that overheats
+    the CPU; recommended only when the flood shows in this boot's kernel log.
+  - Surface Pro 9: hibernate (`HibernateMode=reboot` drop-in) and touchscreen calibration (`/etc/iptsd.d`).
+    The disk-unlock keyboard fix now explains that it also fixes the Pro 9's unreliable power and volume buttons.
+  - Surface Pro 10: `i915.enable_psr2_sel_fetch=0` for freezes on sleep. Surface Laptop 4 (Intel):
+    `i915.enable_guc=3` for lower idle power. Surface 3: `snd_intel_dspcfg.dsp_driver=2` for audio.
+  - Surface Laptop Studio: touchpad pressure quirk (recommended; the wiki's documented fix), keyboard in slate
+    mode on Wayland, NVIDIA stuck at 10 W, 48 kHz PulseAudio. Quirks go in their own marked blocks in
+    `/etc/libinput/local-overrides.quirks`; undo removes only those blocks.
+  - Surface Laptop Studio 2 with iptsd 3.1.1 or older: hide the duplicate raw touch devices, iptsd palm rejection
+    and the libinput size quirk.
+  - Surface Laptop Go: reload the touchpad driver after hibernate. Surface Go 4: the UFS drivers join the
+    initramfs module list.
+  - Surface Go 1 to 3 and Pro 5 with LTE: a boot service that sets the modem's buffer sizes and restarts
+    ModemManager, finding the interface instead of assuming its name.
+  - Surface Pro 5 contrib sysctl settings, Surface Dock with TLP (`USB_DENYLIST`), PulseAudio `speex-float-5`.
+- **New advisories** for what the wiki documents but the app shouldn't change by itself: Surface Laptop 6 shutdown
+  (`acpi_osi="Windows 2022"`), Laptop 4 AMD IOMMU and audio, Go 2 deep sleep, Go 1/2 SD reader and boot order,
+  Go 1 UEFI 1.0.34.0, Surface 3 LTE SIM, Pro 9 Secured-core, Pro 8 UEFI and upside-down camera, Pro 10 Secure Boot
+  keys, Laptop Studio 2 sleep hang (fix pending upstream), Studio touch after pen, Laptop 3 webcam MJPEG.
+- The Fixes page shows the switch, fixes waiting for a restart, held fixes and (in Advanced view) recent history with a
+  "Check now" button.
+
 Surface Book 2 and Marvell 88W8897 support gaps (sources: linux-surface wiki, Surface-Book-2, Supported-Devices-and-Features
 and Camera-Support).
 

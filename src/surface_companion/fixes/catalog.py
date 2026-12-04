@@ -14,7 +14,7 @@ from .. import sysfs
 from ..device import REBOOT_PCI_MODELS, MARVELL_MODELS, INTEL_12TH, PINCTRL_ICELAKE, PINCTRL_TIGERLAKE
 from ..hw import bluetooth, camera as hwcamera, sleep as _sleep, wireless
 from ..pkg import planner as _planner
-from . import virtualcam
+from . import general, models, virtualcam
 from . import bootloader
 from .base import Ctx, Fix, Log, is_managed, remove_managed, sh, write_managed
 
@@ -51,6 +51,8 @@ def _initramfs_modules(ctx: Ctx) -> list[str]:
             mods.append("pinctrl_tigerlake")
     elif d.cpu_vendor == "amd":
         mods.append("pinctrl_amd")
+    if d.model_in(("Surface Go 4",)):
+        mods += ["ufshcd_core", "ufshcd_pci"]        # its UFS storage, or the initramfs can't find the disk (wiki: Surface-Go-4)
     have = []
     for m in mods:
         r = sysfs.run(["modinfo", "-F", "name", m])
@@ -85,6 +87,12 @@ def _initramfs_detect(ctx: Ctx) -> str:
 
 
 def _initramfs_note(ctx: Ctx) -> str:
+    if ctx.dev.model_in(("Surface Pro 9",)):
+        return ("On the Surface Pro 9 this also fixes power and volume buttons that only work sometimes (a race with "
+                "pinctrl_tigerlake loading late; linux-surface issue 1392), even without disk encryption.")
+    if ctx.dev.model_in(("Surface Go 4",)):
+        return ("On the Surface Go 4 this also adds the UFS storage drivers, so the initramfs can find the disk "
+                "(\"volume not found\" at boot, especially with disk encryption).")
     return ("" if _encrypted(ctx) else
             "Only needed with an encrypted disk. This system has none configured (/etc/crypttab is empty), "
             "so you can skip this.")
@@ -793,6 +801,38 @@ def build() -> list[Fix]:
             "Thermals", WIKI + "Thermald-setup-and-configuration", "optional",
             applies=lambda c: surface(c) and c.dev.cpu_vendor == "intel" and sysfs.have("thermald"),
             detect=_thermal_detect, apply=_thermal_apply, revert=_thermal_revert),
+        Fix("fedora-default-kernel", "Fedora boots the wrong kernel after updates",
+            "A Fedora kernel update can become the default and boot instead of the linux-surface kernel. The "
+            "linux-surface watchdog watches /boot and sets the surface kernel back as the default.",
+            "Boot", general.WIKI_SETUP, "recommended",
+            applies=lambda c: surface(c) and general.watchdog_applies(c),
+            detect=general.watchdog_detect, apply=general.watchdog_apply, revert=general.watchdog_revert),
+        Fix("base-packages", "CPU microcode and firmware packages",
+            "The wiki asks every install to have the CPU microcode and linux-firmware packages for security "
+            "and hardware fixes.",
+            "Packages", general.WIKI_SETUP, "recommended",
+            applies=lambda c: surface(c) and bool(general.base_packages(c)),
+            detect=general.base_detect, apply=general.base_apply, note=general.base_note, reboot=True),
+        Fix("book-dtx", "Surface Book detach daemon on for everyone",
+            "Installs surface-dtx-daemon if needed and enables it, plus its per-user helper for every account "
+            "(including ones made later), so detaching the screen is fast and safe.",
+            "Surface Book", WIKI + "Surface-Book-2", "recommended",
+            applies=lambda c: c.dev.model_in(("Surface Book 2", "Surface Book 3")) and
+            (_planner.dtx_installed() or _planner.repo_present(c.distro)),
+            detect=general.dtx_detect, apply=general.dtx_apply, revert=general.dtx_revert),
+        Fix("dualboot-clock", "Clock is wrong after starting Windows",
+            "Windows keeps the hardware clock in local time and Linux in UTC, so the time jumps when you switch. "
+            "This makes Linux use local time too. Only shown when Windows is installed.",
+            "Boot", general.WIKI_SETUP, "optional",
+            applies=lambda c: surface(c) and general.windows_installed() and sysfs.have("timedatectl"),
+            detect=general.rtc_detect, apply=general.rtc_apply, revert=general.rtc_revert),
+        Fix("firefox-x11-touch", "Firefox touch scrolling on X11",
+            "In an X11 session Firefox treats touch as a mouse, so dragging selects text instead of scrolling. "
+            "Adds MOZ_USE_XINPUT2=1 to /etc/environment. Wayland sessions don't need it. Log out and back in "
+            "after applying.",
+            "Input", general.WIKI_SETUP, "optional",
+            applies=lambda c: surface(c) and general.firefox_installed() and general.has_touchscreen(),
+            detect=general.xinput2_detect, apply=general.xinput2_apply, revert=general.xinput2_revert),
         Fix("ipu3-firmware", "Camera firmware missing (IPU3)",
             "Installs ipu3-fw.bin, which the Intel camera processor needs to load at boot.",
             "Camera", WIKI + "Camera-Support", "recommended",
@@ -876,4 +916,6 @@ def build() -> list[Fix]:
             "Graphics", WIKI + "Surface-Book-3", "advisory",
             applies=lambda c: c.dev.model_in(("Surface Book 3",)), detect=lambda c: "available",
             steps="Turn Secure Boot off, or sign the NVIDIA module and enrol your key, then reinstall the driver."),
+        *models.fixes(),
+        *models.advisories(),
     ]

@@ -28,6 +28,7 @@ def main(argv=None) -> int:
     app.setQuitOnLastWindowClosed(win.tray is None)
     if not (a.hidden and win.tray):
         win.show()
+    QTimer.singleShot(15000, win.start_autofix)          # per-user fixes at login, for every account
     if not os.environ.get("SC_SKIP_WELCOME"):
         QTimer.singleShot(600, win.maybe_first_run)
     return app.exec()

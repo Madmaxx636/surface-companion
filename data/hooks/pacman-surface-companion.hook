@@ -1,0 +1,12 @@
+# Managed by Surface Companion. Re-applies its fixes once the transaction is done.
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Type = Package
+Target = *
+
+[Action]
+Description = Surface Companion: scheduling fix repair...
+When = PostTransaction
+Exec = /bin/sh -c 'systemctl start --no-block surface-companion-repair.service || true'

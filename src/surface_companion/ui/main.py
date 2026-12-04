@@ -10,6 +10,7 @@ from PyQt6.QtWidgets import (QMenu as _QMenu, QButtonGroup, QFrame, QHBoxLayout,
 from . import icons, prefs, theme
 from .backend import Backend
 import subprocess
+import time
 
 from ..pkg import community, nvidia as nvidia_mod
 from .dialogs import JobDialog, confirm, confirm_risk, notify
@@ -17,6 +18,8 @@ from .welcome import Tour, WelcomeWizard
 from .pages import (BookPage, CameraPage, DisplayPage, FixesPage, OverviewPage, PenPage, PerformancePage,
                     PowerPage, SoftwarePage, TestPage)
 from .widgets import label
+
+AUTOFIX_POLL_MS = 5 * 60 * 1000
 
 POLL_MS = 2500
 
@@ -135,6 +138,9 @@ class MainWindow(QMainWindow):
         self.refresh()
         self.backend.call("get_software", ok=self._got_software, err=lambda m: None)
         self._tray()
+        self.autofix_timer = QTimer(self, interval=AUTOFIX_POLL_MS)
+        self.autofix_timer.timeout.connect(self.check_autofix)
+        self.autofix_timer.start()
 
     # -- theming
     def restyle(self):
@@ -229,6 +235,44 @@ class MainWindow(QMainWindow):
         prefs.put("brightness_system", on)
         if self.state:
             self.stack.currentWidget().update_state(self.state)
+
+    # -- automatic fixes
+    def start_autofix(self):
+        """At login: apply this user's per-user fixes (follows the system-wide switch), then report what the service did."""
+        def run_user():
+            from .. import device as device_mod
+            from ..fixes import auto
+            from ..fixes.base import Ctx
+            from ..pkg import distro as dist_mod
+            return auto.run_user(Ctx(device_mod.detect(), dist_mod.detect()), lambda line: None)
+        self.backend.run_local(run_user, ok=lambda ev: self._report_autofix(ev or [], user=True), err=lambda m: None)
+        self.check_autofix()
+
+    def check_autofix(self):
+        self.backend.call("get_autofix", ok=self._got_autofix, err=lambda m: None)
+
+    def _got_autofix(self, s: dict):
+        self.autofix = s
+        hist = s.get("history", [])
+        seen = int(prefs.get("autofix_seen", 0) or 0)
+        if not seen:                                   # first look on this account: don't replay old history
+            prefs.put("autofix_seen", max([int(time.time())] + [e["t"] for e in hist]))
+            return
+        new = [e for e in hist if e["t"] > seen]
+        if new:
+            prefs.put("autofix_seen", max(e["t"] for e in new))
+            self._report_autofix(new)
+
+    def _report_autofix(self, events: list[dict], user: bool = False):
+        done = [e for e in events if e["event"] in ("applied", "repaired")]
+        bad = [e for e in events if e["event"] in ("failed", "held")]
+        if done:
+            names = ", ".join(e["title"] for e in done[:3]) + (f" and {len(done) - 3} more" if len(done) > 3 else "")
+            restart = any(e["msg"] == "Restart to finish." for e in done)
+            self.notify("Fixes applied automatically" if not user else "Your fixes were applied",
+                        names + (". Restart to finish." if restart else "."))
+        if bad:
+            self.notify("A fix could not be applied", f"{bad[0]['title']}: {bad[0]['msg']} See the Fixes page.")
 
     def notify(self, title: str, text: str):
         if getattr(self, "tray", None):
