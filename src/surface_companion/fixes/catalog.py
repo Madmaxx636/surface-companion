@@ -14,7 +14,7 @@ from .. import sysfs
 from ..device import REBOOT_PCI_MODELS, MARVELL_MODELS, INTEL_12TH, PINCTRL_ICELAKE, PINCTRL_TIGERLAKE
 from ..hw import bluetooth, camera as hwcamera, sleep as _sleep, wireless
 from ..pkg import planner as _planner
-from . import general, virtualcam
+from . import general, models, virtualcam
 from . import bootloader
 from .base import Ctx, Fix, Log, is_managed, remove_managed, sh, write_managed
 
@@ -51,6 +51,8 @@ def _initramfs_modules(ctx: Ctx) -> list[str]:
             mods.append("pinctrl_tigerlake")
     elif d.cpu_vendor == "amd":
         mods.append("pinctrl_amd")
+    if d.model_in(("Surface Go 4",)):
+        mods += ["ufshcd_core", "ufshcd_pci"]        # its UFS storage, or the initramfs can't find the disk (wiki: Surface-Go-4)
     have = []
     for m in mods:
         r = sysfs.run(["modinfo", "-F", "name", m])
@@ -85,6 +87,12 @@ def _initramfs_detect(ctx: Ctx) -> str:
 
 
 def _initramfs_note(ctx: Ctx) -> str:
+    if ctx.dev.model_in(("Surface Pro 9",)):
+        return ("On the Surface Pro 9 this also fixes power and volume buttons that only work sometimes (a race with "
+                "pinctrl_tigerlake loading late; linux-surface issue 1392), even without disk encryption.")
+    if ctx.dev.model_in(("Surface Go 4",)):
+        return ("On the Surface Go 4 this also adds the UFS storage drivers, so the initramfs can find the disk "
+                "(\"volume not found\" at boot, especially with disk encryption).")
     return ("" if _encrypted(ctx) else
             "Only needed with an encrypted disk. This system has none configured (/etc/crypttab is empty), "
             "so you can skip this.")
@@ -908,4 +916,6 @@ def build() -> list[Fix]:
             "Graphics", WIKI + "Surface-Book-3", "advisory",
             applies=lambda c: c.dev.model_in(("Surface Book 3",)), detect=lambda c: "available",
             steps="Turn Secure Boot off, or sign the NVIDIA module and enrol your key, then reinstall the driver."),
+        *models.fixes(),
+        *models.advisories(),
     ]

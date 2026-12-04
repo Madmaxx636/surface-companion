@@ -27,6 +27,28 @@ Automatic fixes and repair after updates.
   Windows boot loader is found. Undo sets it back to UTC.
 - **New fix, Firefox touch scrolling on X11 (optional):** adds `MOZ_USE_XINPUT2=1` to `/etc/environment` with a marker
   line; undo removes only those two lines and refuses to touch a setting you added yourself.
+- **Per-model fixes from the wiki's device pages** (optional unless noted, and each marked "Untested on hardware"
+  where it comes from a single user's report):
+  - Surface Pro 9 and Laptop 6: `pci=hpiosize=0` for the ACPI "No handler or method for GPE" flood that overheats
+    the CPU; recommended only when the flood shows in this boot's kernel log.
+  - Surface Pro 9: hibernate (`HibernateMode=reboot` drop-in) and touchscreen calibration (`/etc/iptsd.d`).
+    The disk-unlock keyboard fix now explains that it also fixes the Pro 9's unreliable power and volume buttons.
+  - Surface Pro 10: `i915.enable_psr2_sel_fetch=0` for freezes on sleep. Surface Laptop 4 (Intel):
+    `i915.enable_guc=3` for lower idle power. Surface 3: `snd_intel_dspcfg.dsp_driver=2` for audio.
+  - Surface Laptop Studio: touchpad pressure quirk (recommended; the wiki's documented fix), keyboard in slate
+    mode on Wayland, NVIDIA stuck at 10 W, 48 kHz PulseAudio. Quirks go in their own marked blocks in
+    `/etc/libinput/local-overrides.quirks`; undo removes only those blocks.
+  - Surface Laptop Studio 2 with iptsd 3.1.1 or older: hide the duplicate raw touch devices, iptsd palm rejection
+    and the libinput size quirk.
+  - Surface Laptop Go: reload the touchpad driver after hibernate. Surface Go 4: the UFS drivers join the
+    initramfs module list.
+  - Surface Go 1 to 3 and Pro 5 with LTE: a boot service that sets the modem's buffer sizes and restarts
+    ModemManager, finding the interface instead of assuming its name.
+  - Surface Pro 5 contrib sysctl settings, Surface Dock with TLP (`USB_DENYLIST`), PulseAudio `speex-float-5`.
+- **New advisories** for what the wiki documents but the app shouldn't change by itself: Surface Laptop 6 shutdown
+  (`acpi_osi="Windows 2022"`), Laptop 4 AMD IOMMU and audio, Go 2 deep sleep, Go 1/2 SD reader and boot order,
+  Go 1 UEFI 1.0.34.0, Surface 3 LTE SIM, Pro 9 Secured-core, Pro 8 UEFI and upside-down camera, Pro 10 Secure Boot
+  keys, Laptop Studio 2 sleep hang (fix pending upstream), Studio touch after pen, Laptop 3 webcam MJPEG.
 - The Fixes page shows the switch, fixes waiting for a restart, held fixes and (in Advanced view) recent history with a
   "Check now" button.
 
