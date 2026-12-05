@@ -266,3 +266,10 @@ def test_user_reported_fixes_are_never_recommended_except_on_evidence(root, monk
     for f in models.fixes():
         if f.id != "sls1-touchpad" and f.source.split("/")[-1] not in ("Installation-and-Setup", "thermald"):
             assert "Untested on hardware" in f.summary, f.id
+
+
+def test_sl3_webcam_advice_states_the_real_limits(root, monkeypatch):
+    Runner(monkeypatch)
+    r = rows(ctx("Surface Laptop 3"))["sl3-webcam"]
+    assert r["level"] == "advisory" and "640×480" in r["summary"] and "1280×720" in r["summary"]
+    assert "-input_format mjpeg" in r["steps"] and "OBS" in r["steps"]

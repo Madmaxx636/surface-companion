@@ -458,8 +458,10 @@ def advisories() -> list[Fix]:
             "Known issue 2236 on the linux-surface tracker.", "Touch", "Surface-Studio", m("Surface Studio"),
             "Restart to get touch back."),
         adv("sl3-webcam", "Webcam is slow or low resolution (Surface Laptop 3)",
-            "The camera only gives 720p at full frame rate as MJPEG.", "Camera", "Surface-Laptop-3",
-            m("Surface Laptop 3"), "In apps that let you choose, pick MJPEG (for ffmpeg: -input_format mjpeg)."),
+            "Without MJPEG the camera tops out at 640×480. It only sends 1280×720 as MJPEG (compressed video).",
+            "Camera", "Surface-Laptop-3", m("Surface Laptop 3"),
+            "Pick MJPEG to get 1280×720. Browsers and most video-call apps do this on their own; in OBS choose MJPEG "
+            "as the video format, and with ffmpeg add -input_format mjpeg."),
         adv("sp8-camera-flip", "Camera image is upside down (Surface Pro 8)",
             "The sensor is mounted upside down.", "Camera", "Surface-Pro-8", m("Surface Pro 8"),
             "Rotate the image in your camera app, or with libcamera's cam tool use -o with rot180."),
