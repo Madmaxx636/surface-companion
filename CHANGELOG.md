@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **New fix, Prevent battery/charger wakeups during sleep (optional):** on Surfaces whose keyboard hangs off the
+  Surface Aggregator, battery and charger status events fire its wake interrupt (IRQ 14 on a Surface Laptop 3) and end
+  s2idle every few minutes. This turns wake off for the device bound to `surface_serial_hub` (found through the
+  driver, not by name) now and at every boot with `/etc/udev/rules.d/99-surface-sam-nowake.rules`. Keyboard and touchpad
+  no longer wake the device; the lid and power button still do. A rule you wrote that does the same counts as applied.
+  The Fixes page says when the rule and the live setting disagree.
+- **Changed:** "Keyboard doesn't wake the device" is no longer recommended, so automatic fixes don't turn that wake
+  source back on. It turns on the same wake source and is now marked as conflicting while the new fix is applied;
+  applying the new fix removes its rule.
+
 ## 0.4.0
 
 ### Automatic fixes and repair after updates
