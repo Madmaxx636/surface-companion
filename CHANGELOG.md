@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The Surface Laptop 3 webcam advice now says the camera tops out at 640×480 without MJPEG and gives 1280×720
+  only as MJPEG (checked with ffmpeg on a Surface Laptop 3), and where to pick MJPEG in OBS and ffmpeg.
+
 ## 0.4.2
 
 - "Keyboard doesn't wake the device" now says that battery and charger updates will wake the device too.
