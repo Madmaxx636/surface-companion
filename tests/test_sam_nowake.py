@@ -129,3 +129,34 @@ def test_keyboard_wake_is_optional_now_and_the_two_fixes_exclude_each_other(root
     catalog._sam_nowake_apply(ctx(), lambda l: None)
     assert not (root / "etc/udev/rules.d/50-surface-companion-kbd-wake.rules").exists()
     assert rows(ctx())["kbd-wake-sam"]["status"] == "conflict"
+
+
+def test_keyboard_fix_states_the_trade_off(root, calls):
+    sam(root)
+    assert "Battery and charger updates come through the same device" in rows(ctx())["kbd-wake-sam"]["summary"]
+
+
+def test_conflict_names_your_rule_file_instead_of_saying_undo(root, calls):
+    sam(root, wake="disabled")
+    put(root, "/etc/udev/rules.d/50-surface-ssam-nowake.rules",
+        'ACTION=="add", SUBSYSTEM=="serial", KERNEL=="serial0-0", ATTR{power/wakeup}="disabled"\n')
+    note = rows(ctx())["kbd-wake-sam"]["note"]
+    assert "50-surface-ssam-nowake.rules, which this app didn't write" in note and "Undo that one first" not in note
+    (root / "etc/udev/rules.d/50-surface-ssam-nowake.rules").unlink()
+    catalog._sam_nowake_apply(ctx(), lambda l: None)                                            # now ours
+    assert rows(ctx())["kbd-wake-sam"]["note"].endswith("which is applied. Undo that one first.")
+
+
+def test_a_broken_hint_falls_back_to_the_plain_message(root, calls, monkeypatch):
+    sam(root)
+    catalog._sam_nowake_apply(ctx(), lambda l: None)
+    real = fixes.all_fixes
+
+    def patched():
+        out = real()
+        for f in out:
+            if f.id == "sam-nowake":
+                f.undo_hint = lambda c: 1 / 0
+        return out
+    monkeypatch.setattr(fixes, "all_fixes", patched)
+    assert rows(ctx())["kbd-wake-sam"]["note"].endswith("Undo that one first.")

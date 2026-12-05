@@ -470,6 +470,17 @@ def _sam_nowake_note(ctx: Ctx) -> str:
     return ""
 
 
+def _sam_nowake_undo_hint(ctx: Ctx) -> str:
+    """When the wake is kept off by a rule this app didn't write, undoing the fix here won't help: say which file."""
+    if is_managed(SAM_NOWAKE_RULE):
+        return ""
+    others = [f for f in _sam_rule_files() if f != SAM_NOWAKE_RULE]
+    if not others:
+        return ""
+    return (f"Wake is kept off by {', '.join(others)}, which this app didn't write. Remove that file and restart "
+            "if you want keyboard wake instead.")
+
+
 def _sam_set(value: str, log: Log) -> None:
     paths = _sam_wakeups()
     if not paths:
@@ -863,8 +874,9 @@ def build() -> list[Fix]:
             conflicts=("gpe-lid",)),
         Fix("kbd-wake-sam", "Keyboard doesn't wake the device",
             "Lets a key press wake the device by turning on wake-up for the Surface Aggregator serial device the "
-            "built-in keyboard is attached to. Found by hand-testing on a Surface Laptop 3 (linux-surface 7.2.15); "
-            "not documented in the wiki.",
+            "built-in keyboard is attached to. Battery and charger updates come through the same device, so they "
+            "will wake it from sleep too, often every few minutes. Found by hand-testing on a Surface Laptop 3 "
+            "(linux-surface 7.2.15); not documented in the wiki.",
             "Sleep", WIKI + "Known-Issues-and-FAQ", "optional",
             applies=lambda c: surface(c) and c.dev.family in SAM_LAPTOP_FAMILIES and _serdev_keyboard() is not None,
             detect=_kbd_sam_detect, apply=_kbd_sam_apply, revert=_kbd_sam_revert, conflicts=("sam-nowake",)),
@@ -874,7 +886,8 @@ def build() -> list[Fix]:
             "Aggregator's battery and charger events fire its wake interrupt and end s2idle every few minutes.",
             "Sleep", WIKI + "Known-Issues-and-FAQ", "optional",
             applies=lambda c: surface(c) and bool(_sam_wakeups()),
-            detect=_sam_nowake_detect, apply=_sam_nowake_apply, revert=_sam_nowake_revert, note=_sam_nowake_note),
+            detect=_sam_nowake_detect, apply=_sam_nowake_apply, revert=_sam_nowake_revert, note=_sam_nowake_note,
+            undo_hint=_sam_nowake_undo_hint),
         Fix("kbd-wake-usb", "Keyboard doesn't wake the device (Surface Book keyboard base)",
             "UNTESTED. Lets a key press wake the device by turning on wake-up for the USB keyboard in the Surface Book's "
             "base. Written from how the hardware is described, not tried on a Surface Book: only apply it if you are "
