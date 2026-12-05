@@ -409,6 +409,106 @@ def _kbd_sam_revert(ctx: Ctx, log: Log) -> None:
         sysfs.write(_serdev_wakeup(dev), "disabled")
 
 
+# ------------------------------------------------------------------ battery and charger events waking s2idle
+
+SAM_NOWAKE_RULE = "/etc/udev/rules.d/99-surface-sam-nowake.rules"
+SAM_DRIVER_DIR = "/sys/bus/serial/drivers/surface_serial_hub"
+SAM_NOWAKE_LINE = ('ACTION=="add|bind", SUBSYSTEM=="serial", DRIVER=="surface_serial_hub", '
+                   'ATTR{power/wakeup}="disabled"\n')
+
+
+def _sam_wakeups() -> list[str]:
+    """power/wakeup of every device bound to the Surface Aggregator serial hub driver, found through the driver
+    directory (the device is usually serial0-0, but that name isn't guaranteed)."""
+    out = []
+    for e in sysfs.glob(SAM_DRIVER_DIR + "/*"):
+        if e.name in ("bind", "unbind", "uevent", "module", "new_id", "remove_id"):
+            continue
+        w = e / "power/wakeup"
+        if sysfs.p(w).exists():
+            out.append(str(w))
+    return out
+
+
+def _sam_live() -> list[str]:
+    return [sysfs.read(w, "") or "" for w in _sam_wakeups()]
+
+
+def _sam_rule_files() -> list[str]:
+    """Any udev rule that keeps the SAM device's wakeup off: ours, or one you wrote (matched by driver or name)."""
+    found = []
+    names = {sysfs.p(w).parent.parent.name for w in _sam_wakeups()}
+    for f in sysfs.glob("/etc/udev/rules.d/*.rules"):
+        txt = sysfs.read(f, "") or ""
+        for ln in txt.splitlines():
+            if ln.lstrip().startswith("#"):
+                continue
+            targets = "surface_serial_hub" in ln or any(f'KERNEL=="{n}"' in ln for n in names)
+            if 'ATTR{power/wakeup}="disabled"' in ln and targets:
+                found.append("/etc/udev/rules.d/" + f.name)
+                break
+    return found
+
+
+def _sam_nowake_detect(ctx: Ctx) -> str:
+    live = _sam_live()
+    return "applied" if live and all(v == "disabled" for v in live) and _sam_rule_files() else "available"
+
+
+def _sam_nowake_note(ctx: Ctx) -> str:
+    live, rules = _sam_live(), _sam_rule_files()
+    off = bool(live) and all(v == "disabled" for v in live)
+    where = ", ".join(rules)
+    if off and rules:
+        return f"Wake from the Surface Aggregator is off now and kept off at boot by {where}."
+    if rules and not off:
+        return (f"Mismatch: {where} should keep wake off, but it is on right now (power/wakeup = "
+                f"{', '.join(live) or 'unknown'}). Apply to turn it off now.")
+    if off:
+        return ("Mismatch: wake is off right now, but no udev rule keeps it off, so it comes back after a restart. "
+                "Apply to add the rule.")
+    return ""
+
+
+def _sam_set(value: str, log: Log) -> None:
+    paths = _sam_wakeups()
+    if not paths:
+        raise RuntimeError("No device is bound to the surface_serial_hub driver")
+    for w in paths:
+        sysfs.write(w, value)
+        log(f"{w}: {value}")
+
+
+def _sam_nowake_apply(ctx: Ctx, log: Log) -> None:
+    if not _sam_wakeups():
+        raise RuntimeError("No device is bound to the surface_serial_hub driver, or it has no power/wakeup setting")
+    if is_managed(KBD_SAM_RULE):                     # the keyboard-wake fix's rule would turn wake back on at boot
+        remove_managed(KBD_SAM_RULE)
+        log(f"removed {KBD_SAM_RULE} (keyboard wake), which turns the same wake source on")
+    write_managed(SAM_NOWAKE_RULE, SAM_NOWAKE_LINE)
+    try:
+        _sam_set("disabled", log)
+        sh(["udevadm", "control", "--reload"], log)
+    except Exception:
+        remove_managed(SAM_NOWAKE_RULE)
+        try:
+            _sam_set("enabled", log)
+        except Exception:  # noqa: BLE001 - report the first error
+            pass
+        raise
+
+
+def _sam_nowake_revert(ctx: Ctx, log: Log) -> None:
+    if sysfs.p(SAM_NOWAKE_RULE).exists() and not is_managed(SAM_NOWAKE_RULE):
+        raise RuntimeError(f"{SAM_NOWAKE_RULE} wasn't written by this app; remove it yourself")
+    remove_managed(SAM_NOWAKE_RULE)
+    _sam_set("enabled", log)
+    sh(["udevadm", "control", "--reload"], log)
+    others = [f for f in _sam_rule_files() if f != SAM_NOWAKE_RULE]
+    if others:
+        log("note: " + ", ".join(others) + " will turn wake off again at the next boot; remove it if you want wake on")
+
+
 def _usb_keyboard() -> dict | None:
     """A Microsoft USB device that has a HID keyboard interface and is built in (the Surface Book 2 keyboard base)."""
     for iface in sysfs.glob("/sys/bus/usb/devices/*:*"):
@@ -767,8 +867,14 @@ def build() -> list[Fix]:
             "not documented in the wiki.",
             "Sleep", WIKI + "Known-Issues-and-FAQ", "optional",
             applies=lambda c: surface(c) and c.dev.family in SAM_LAPTOP_FAMILIES and _serdev_keyboard() is not None,
-            detect=_kbd_sam_detect, apply=_kbd_sam_apply, revert=_kbd_sam_revert,
-            recommend=lambda c: c.dev.family in SAM_LAPTOP_FAMILIES and not c.dev.model_in(("Surface Laptop", "Surface Laptop 2"))),
+            detect=_kbd_sam_detect, apply=_kbd_sam_apply, revert=_kbd_sam_revert, conflicts=("sam-nowake",)),
+        Fix("sam-nowake", "Prevent battery/charger wakeups during sleep",
+            "Stops battery and charger updates from waking the device during sleep. Keyboard and touchpad won't wake "
+            "it either; opening the lid and the power button still will. Diagnosed on a Surface Laptop 3: the Surface "
+            "Aggregator's battery and charger events fire its wake interrupt and end s2idle every few minutes.",
+            "Sleep", WIKI + "Known-Issues-and-FAQ", "optional",
+            applies=lambda c: surface(c) and bool(_sam_wakeups()),
+            detect=_sam_nowake_detect, apply=_sam_nowake_apply, revert=_sam_nowake_revert, note=_sam_nowake_note),
         Fix("kbd-wake-usb", "Keyboard doesn't wake the device (Surface Book keyboard base)",
             "UNTESTED. Lets a key press wake the device by turning on wake-up for the USB keyboard in the Surface Book's "
             "base. Written from how the hardware is described, not tried on a Surface Book: only apply it if you are "

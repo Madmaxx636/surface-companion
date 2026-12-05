@@ -705,12 +705,11 @@ def test_kbd_wake_sam_finds_the_device_by_its_driver_not_by_name(root):
     assert catalog._serdev_keyboard() == "serial3-0"
 
 
-def test_kbd_wake_sam_is_offered_on_sam_laptops_only_and_recommended_from_the_laptop_3(root, monkeypatch):
+def test_kbd_wake_sam_is_offered_on_sam_laptops_only_and_never_recommended(root, monkeypatch):
     serial_world(root)
     rows = lambda m: ids_of(m, root, monkeypatch)
-    assert rows("Surface Laptop 3")["kbd-wake-sam"]["level"] == "recommended"
-    assert rows("Surface Laptop 5")["kbd-wake-sam"]["level"] == "recommended"
-    assert rows("Surface Laptop 2")["kbd-wake-sam"]["level"] == "optional"
+    for m in ("Surface Laptop 3", "Surface Laptop 5", "Surface Laptop 2"):      # it also lets battery events end s2idle
+        assert rows(m)["kbd-wake-sam"]["level"] == "optional", m
     assert "kbd-wake-sam" not in rows("Surface Pro 7")
     assert "kbd-wake-sam" not in rows("Surface Book 2")
     (root / "sys/bus/serial/devices/serial0-0/driver").unlink()
