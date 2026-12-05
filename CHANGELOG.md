@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.1
 
 - **New fix, Prevent battery/charger wakeups during sleep (optional):** on Surfaces whose keyboard hangs off the
   Surface Aggregator, battery and charger status events fire its wake interrupt (IRQ 14 on a Surface Laptop 3) and end
