@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.2
 
 - "Keyboard doesn't wake the device" now says that battery and charger updates will wake the device too.
 - When "Prevent battery/charger wakeups during sleep" is applied by a udev rule you wrote, the keyboard fix's
