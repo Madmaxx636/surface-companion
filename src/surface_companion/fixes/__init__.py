@@ -34,8 +34,14 @@ def evaluate(ctx: Ctx) -> list[dict]:
         for other in fixes[fid].conflicts:
             if other in rows and rows[other]["status"] == "applied":
                 row["status"] = "conflict"
+                hint = ""
+                if fixes[other].undo_hint:
+                    try:
+                        hint = fixes[other].undo_hint(ctx)
+                    except Exception:  # noqa: BLE001 - fall back to the plain message
+                        hint = ""
                 row["note"] = (row["note"] + " " if row["note"] else "") + \
-                    f"Conflicts with “{rows[other]['title']}”, which is applied. Undo that one first."
+                    f"Conflicts with “{rows[other]['title']}”, which is applied. " + (hint or "Undo that one first.")
                 break
     return list(rows.values())
 

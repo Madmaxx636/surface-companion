@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- "Keyboard doesn't wake the device" now says that battery and charger updates will wake the device too.
+- When "Prevent battery/charger wakeups during sleep" is applied by a udev rule you wrote, the keyboard fix's
+  conflict message names that file instead of telling you to undo a fix the app didn't apply.
+
 ## 0.4.1
 
 - **New fix, Prevent battery/charger wakeups during sleep (optional):** on Surfaces whose keyboard hangs off the

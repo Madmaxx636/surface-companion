@@ -41,6 +41,7 @@ class Fix:
     note: Callable[[Ctx], str] | None = None         # extra, situation-specific line shown with the fix
     conflicts: tuple[str, ...] = ()                  # ids of fixes that cannot be applied together with this one
     choices: Callable[[Ctx], list[dict]] | None = None   # [{"id", "label"}] the user must pick from before applying
+    undo_hint: Callable[[Ctx], str] | None = None    # what to tell someone blocked by this fix, when "undo it" won't do
 
 
 def is_managed(path: str) -> bool:
