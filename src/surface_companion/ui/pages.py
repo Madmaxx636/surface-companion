@@ -5,13 +5,13 @@ import time
 from pathlib import Path
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import (QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QScrollArea,
-                             QVBoxLayout, QWidget)
+from PyQt6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel,
+                             QLineEdit, QScrollArea, QVBoxLayout, QWidget)
 
 from .. import fixes as fixes_mod
 from ..fixes.base import Ctx
 from ..device import Device
-from ..pkg import community, distro as dist
+from ..pkg import community, distro as dist, usbkit
 from .dialogs import JobDialog, confirm, confirm_risk, notify
 from . import prefs
 from .. import handson as hands
@@ -234,6 +234,22 @@ def _simple_thermal_line(th: dict) -> str:
 
 # ------------------------------------------------------------------------------------------ overview
 
+def _battery_lines(bat: dict) -> list[str]:
+    """One line per battery when the device has more than one (Surface Book: screen and keyboard base)."""
+    bs = bat.get("batteries") or []
+    if len(bs) < 2:
+        return []
+    out = ["Batteries:"]
+    for b in bs:
+        bits = [f"{b['name']}: {b['percent']}% · {b['status']}"]
+        if b.get("health_percent"):
+            bits.append(f"health {b['health_percent']}%")
+        if b.get("cycles"):
+            bits.append(f"{b['cycles']} cycles")
+        out.append("  " + " · ".join(bits))
+    return out
+
+
 class OverviewPage(Page):
     key, title = "overview", "Overview"
 
@@ -324,6 +340,7 @@ class OverviewPage(Page):
                 parts.append(f"Capacity is {bat['health_percent']}% of new")
             if bat.get("cycles"):
                 parts.append(f"{bat['cycles']} charge cycles")
+            parts += _battery_lines(bat)
             self.bat_text.setText("\n".join(parts))
         # banners
         while self.banners.count():
@@ -665,6 +682,7 @@ class PowerPage(Page):
             lines = [f"{b['percent']}% · {b['status']}"]
             if b.get("health_percent"):
                 lines.append(f"Health: {b['health_percent']}% of original capacity")
+            lines += _battery_lines(b)
             self.bat_text.setText("\n".join(lines))
             lim = b.get("charge_limit")
             on = bool((st.get("overrides") or {}).get("charge_limit", False))
@@ -719,6 +737,13 @@ class BookPage(Page):
         self.gpu.add(Row("Keep the GPU powered", "Off: the system decides and lets it sleep when idle, which saves battery. "
                          "Turn on if a game or compute job stutters.", self.gpu_on))
         self.gpu_on.clicked.connect(lambda on: self.act("set_dgpu_power", {"dgpu_always_on": on}))
+        self.offload = label("Run a program on the NVIDIA GPU (with NVIDIA's driver): start it from a terminal as "
+                             "<code>__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia &lt;program&gt;</code>. "
+                             "For Vulkan games also add <code>__VK_LAYER_NV_optimus=NVIDIA_only</code>. Close it before "
+                             "detaching the screen.", "muted")
+        self.offload.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.offload.hide()
+        self.gpu.add(self.offload)
         self.nv_btn = button("Install NVIDIA driver…", "primary", lambda: self.win.install_nvidia())
         self.nv_row = Row("NVIDIA driver", "", self.nv_btn)
         self.gpu.add(self.nv_row)
@@ -786,6 +811,7 @@ class BookPage(Page):
                                   f"({g.get('runtime_status') or '?'})")
             self.gpu_on.set_silently(g.get("power_control") == "on")
             drv = g.get("driver")
+            self.offload.setVisible(drv == "nvidia")
             self.nv_row.setVisible(drv != "nvidia")
             self.nv_row.set_desc("Using the open 'nouveau' driver: fine for the desktop, slow for games and no CUDA. "
                                  "NVIDIA's own driver gives full speed." if drv == "nouveau" else
@@ -810,8 +836,11 @@ class PenPage(Page):
         self.restart = button("Restart touch service", on_click=lambda: self.act(
             "restart_touch", ok=lambda _: self.win.toast("Touch service restarted")))
         self.install = button("Install touch support", "primary", lambda: self.win.install(["iptsd", "libwacom"]))
+        self.install_rot = button("Install rotation support", "primary", lambda: self.win.install(["sensors"]))
+        self.install_rot.hide()
         r.addWidget(self.restart)
         r.addWidget(self.install)
+        r.addWidget(self.install_rot)
         r.addStretch(1)
         self.help.add_layout(r)
         self.help.add(label("The Surface Pen's back button can be remapped with the community tool "
@@ -838,6 +867,18 @@ class PenPage(Page):
                                           else "Not installed", "good" if p["iptsd_active"] else "warn"))
         add("Screen rotation metadata (libwacom-surface)", Pill("Installed" if p["libwacom_surface"] else "Not installed",
                                                                  "good" if p["libwacom_surface"] else "muted"))
+        sn = s.get("sensors") or {}
+        if sn.get("accelerometer"):
+            add("Accelerometer (screen rotation)", Pill("Found", "good"))
+            add("Rotation service (iio-sensor-proxy)", Pill("Installed" if sn["proxy_installed"] else "Not installed",
+                                                            "good" if sn["proxy_installed"] else "warn"))
+        else:
+            add("Accelerometer (screen rotation)", Pill("Not detected", "muted"))
+        if sn.get("light"):
+            add("Ambient light sensor", Pill("Found", "good"))
+        if sn.get("tablet_switch"):
+            add("Tablet-mode switch", Pill(sn["tablet_switch"], "good"))
+        self.install_rot.setVisible(bool(sn.get("accelerometer")) and not sn.get("proxy_installed"))
         self.restart.setEnabled(bool(p["iptsd_units"]))
         self.install.setVisible(not p["iptsd_installed"])
 
@@ -1445,6 +1486,55 @@ class SoftwarePage(Page):
         self.upd.add_layout(r)
         self.body.addWidget(self.upd)
 
+        self.prep = self.adv(Card("Prepare another Surface"))
+        self.prep.add(label("Makes a folder to put on a USB stick next to your distribution's installer. After you install "
+                            "your distribution on the other Surface, run its script to add the Surface kernel and drivers "
+                            "(and this app). It doesn't change the installer.", "muted"))
+        self.prep_model, self.prep_family = QComboBox(), QComboBox()
+        for m in usbkit.MODELS:
+            self.prep_model.addItem(m, m)
+        self.prep_model.setCurrentIndex(max(0, self.prep_model.findData("Surface Book 2")))
+        for k, v in usbkit.FAMILIES.items():
+            self.prep_family.addItem(v, k)
+        self.prep_app = QCheckBox("Include the Surface Companion app (downloads the latest release, Debian family)")
+        self.prep_app.setChecked(True)
+        self.prep.add(Row("Surface model", "", self.prep_model))
+        self.prep.add(Row("Distribution on it", "", self.prep_family))
+        self.prep.add(self.prep_app)
+        self.prep_btn = button("Create setup folder…", on_click=self.prepare)
+        self.prep.add(self.prep_btn)
+        self.body.addWidget(self.prep)
+
+        self.usb = self.adv(Card("Write an installer to a USB stick"))
+        self.usb.add(Banner("<b>This erases everything on the stick you choose.</b> Only USB sticks are offered; your "
+                            "computer's own drives never are.", "bad"))
+        self.usb.add(label("Pick the installer image (.iso) you downloaded from your distribution, and the stick to put it "
+                           "on. The stick is checked against the image after writing.", "muted"))
+        self.usb_iso = ""
+        self.usb_iso_label = label("No image chosen.", "muted")
+        self.usb_pick = button("Choose image…", on_click=self.pick_iso)
+        r = QHBoxLayout()
+        r.addWidget(self.usb_pick)
+        r.addWidget(self.usb_iso_label, 1)
+        self.usb.add_layout(r)
+        self.usb_sha = QLineEdit()
+        self.usb_sha.setPlaceholderText("SHA-256 from the download page (optional)")
+        self.usb.add(self.usb_sha)
+        self.usb_drive = QComboBox()
+        self.usb_drive.currentIndexChanged.connect(self._usb_ready)
+        self.usb_refresh = button("Refresh", on_click=self.refresh_usb)
+        r2 = QHBoxLayout()
+        r2.addWidget(self.usb_drive, 1)
+        r2.addWidget(self.usb_refresh)
+        self.usb.add_layout(r2)
+        self.usb_hidden = label("", "muted")
+        self.usb_hidden.hide()
+        self.usb.add(self.usb_hidden)
+        self.usb_write = button("Write to USB…", "danger", self.write_usb)
+        self.usb_write.setEnabled(False)
+        self.usb.add(self.usb_write)
+        self.body.addWidget(self.usb)
+
         self.diag = self.adv(Card("Support"))
         self.diag.add(label("Collect a diagnostics bundle (device info, kernel messages, loaded drivers) to attach "
                             "to a bug report. Nothing is uploaded.", "muted"))
@@ -1452,8 +1542,75 @@ class SoftwarePage(Page):
         self.body.addWidget(self.diag)
         self.data = None
 
+    def prepare(self):
+        folder = QFileDialog.getExistingDirectory(self, "Choose the USB stick (or any folder) for the setup files")
+        if not folder:
+            return
+        model, family, app = self.prep_model.currentData(), self.prep_family.currentData(), self.prep_app.isChecked()
+        self.prep_btn.setEnabled(False)
+        lines: list[str] = []
+
+        def done(info):
+            self.prep_btn.setEnabled(True)
+            self.win.toast(f"Setup folder written to {info['folder']}")
+
+        def failed(msg):
+            self.prep_btn.setEnabled(True)
+            self.win.toast(str(msg))
+        self.b.run_local(lambda: usbkit.build_bundle(folder, model, family, app, lines.append), ok=done, err=failed)
+
+    # -- write an installer image to a USB stick
+    def pick_iso(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Choose the installer image", "", "Disk images (*.iso *.img);;All files (*)")
+        if not path:
+            return
+        self.usb_iso = path
+        self.usb_iso_label.setText(Path(path).name)
+        self._usb_ready()
+
+    def refresh_usb(self):
+        self.b.call("list_usb_drives", ok=self._got_usb, err=self.win.toast)
+
+    def _got_usb(self, drives):
+        self.usb_drive.blockSignals(True)
+        self.usb_drive.clear()
+        hidden = []
+        for d in drives:
+            if d["eligible"]:
+                self.usb_drive.addItem(f"{d['name']} · {d['size'] / 1024 ** 3:.0f} GB · {d['path']}", d)
+            else:
+                hidden.append(f"{d['path']} ({'; '.join(d['reasons'])})")
+        self.usb_drive.blockSignals(False)
+        self.usb_hidden.setVisible(bool(hidden))
+        self.usb_hidden.setText("Not offered: " + ", ".join(hidden))
+        if not self.usb_drive.count():
+            self.usb_drive.addItem("No USB stick found. Plug one in and press Refresh.", None)
+        self._usb_ready()
+
+    def _usb_ready(self, *_):
+        self.usb_write.setEnabled(bool(self.usb_iso) and self.usb_drive.currentData() is not None)
+
+    def write_usb(self):
+        d = self.usb_drive.currentData()
+        if not (self.usb_iso and d):
+            return
+        text, ok = QInputDialog.getText(
+            self, "Erase this USB stick?",
+            f"Everything on {d['name']} ({d['size'] / 1024 ** 3:.0f} GB, {d['path']}) will be erased and replaced with "
+            f"{Path(self.usb_iso).name}.\n\nType {d['path']} to confirm:")
+        if not ok or text.strip() != d["path"]:
+            if ok:
+                self.win.toast("That wasn't the drive name, so nothing was written.")
+            return
+        self.win.run_job("Writing the installer", "write_installer",
+                         {"iso": self.usb_iso, "device": d["path"], "confirm": d["path"],
+                          "sha256": self.usb_sha.text().strip().lower()},
+                         lambda ok_, msg: self.refresh_usb())
+
     def on_show(self):
         self.b.call("get_software", ok=self.render, err=self.win.toast)
+        if self.win.advanced:
+            self.refresh_usb()
 
     def render(self, d):
         self.data = d

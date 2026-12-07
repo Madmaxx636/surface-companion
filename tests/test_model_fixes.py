@@ -273,3 +273,24 @@ def test_sl3_webcam_advice_states_the_real_limits(root, monkeypatch):
     r = rows(ctx("Surface Laptop 3"))["sl3-webcam"]
     assert r["level"] == "advisory" and "640×480" in r["summary"] and "1280×720" in r["summary"]
     assert "-input_format mjpeg" in r["steps"] and "OBS" in r["steps"]
+
+
+# ---------------------------------------------------------------- iptsd palm rejection (any model with a touchscreen)
+
+def test_palm_rejection_is_an_optional_drop_in_with_a_restart(root, monkeypatch):
+    r = Runner(monkeypatch, tools=("iptsd",))
+    monkeypatch.setattr(models.hwpen, "restart_service", lambda: r.calls.append(["restart-iptsd"]))
+    c = ctx("Surface Book 2")
+    assert "iptsd-palm-rejection" not in rows(c)                                              # no touchscreen found
+    put(root, "/proc/bus/input/devices", 'I: Bus=0003\nN: Name="IPTS Touchscreen"\nH: Handlers=mouse0 event5\n')
+    row = rows(c)["iptsd-palm-rejection"]
+    assert row["level"] == "optional" and row["status"] == "available"
+    assert "iptsd-palm-rejection" not in {x["id"] for x, _ in auto.plan(fixes.evaluate(c), auto.blank())}
+    fixes.get("iptsd-palm-rejection").apply(c, lambda l: None)
+    text = (root / "etc/iptsd.d/60-surface-companion-palm-rejection.conf").read_text()
+    assert text.endswith("[Touchscreen]\nDisableOnPalm = true\nDisableOnStylus = true\n") and r.calls[-1] == ["restart-iptsd"]
+    assert rows(c)["iptsd-palm-rejection"]["status"] == "applied"
+    fixes.get("iptsd-palm-rejection").revert(c, lambda l: None)
+    assert not (root / "etc/iptsd.d/60-surface-companion-palm-rejection.conf").exists()
+    Runner(monkeypatch, tools=())
+    assert "iptsd-palm-rejection" not in rows(c)                                              # iptsd not installed

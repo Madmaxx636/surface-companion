@@ -1,5 +1,40 @@
 # Changelog
 
+## Unreleased
+
+Surface Book 2 extras, and a way to carry the Surface kernel to a fresh install.
+
+- **Screen rotation sensors:** the Touch & Pen page shows the accelerometer, ambient light sensor, tablet-mode switch
+  and whether `iio-sensor-proxy` (which turns the accelerometer into automatic rotation) is installed, and installs it
+  on models that have an accelerometer. A new system test check says the same.
+- **Every battery:** devices with more than one battery (the Surface Book keeps one in the screen and one in the
+  keyboard base) now show a combined reading weighted by capacity plus one line per battery, with its own health and
+  cycles. The system test judges health by the weakest battery, and a charge limit is set on every battery that supports
+  one. Single-battery devices look exactly as before. Not yet seen on a real Surface Book.
+- **New fixes for the Surface Book's NVIDIA GPU** (optional; from the Surface Hotplug wiki and the detach daemon's docs):
+  - *Let the NVIDIA GPU power down when idle:* the wiki's udev rule and driver options for runtime power management and
+    D3cold. Needs a restart.
+  - *Stop nvidia-persistenced from keeping the GPU awake* and *Let the NVIDIA driver sleep and wake with the device*
+    (enables its suspend, hibernate and resume services).
+  - *Refuse to unlock the screen while the NVIDIA GPU is busy:* a detach handler for `surface-dtx-daemon` that keeps
+    the stock handler's USB unmounting and aborts the detach (the documented non-zero exit) while programs use the GPU.
+    **Untested on hardware.** It only replaces the stock handler line in the daemon's configuration, never one you
+    changed, and undo restores it. `surface-companiond --dgpu-users` prints the programs and exits 1 if there are any.
+- The Surface Book page shows how to run a program on the NVIDIA GPU when its driver is loaded.
+- **New fix, Ignore touch while the pen or a palm is on the screen (optional):** `DisableOnStylus` and
+  `DisableOnPalm` for the touchscreen in an iptsd drop-in file.
+- **Prepare another Surface (Software & Updates, Advanced view):** writes a folder for a USB stick with a script that
+  adds the linux-surface repository and installs the kernel, touch support, Secure Boot key and (on a Surface Book)
+  the detach daemon on a system you have already installed, plus the app's `.deb` for the Debian family (downloaded
+  from the release and checked against its published checksum). The script is generated from the app's own install
+  plan, checks the signing key's fingerprint before using it, refuses a different distribution, and has `--dry-run`.
+  It doesn't change your installer or its ISO.
+- **Write an installer to a USB stick (Software & Updates, Advanced view):** writes a distribution's `.iso` to a USB
+  stick and checks the stick against the image. It erases the stick, so the service re-checks everything itself: only
+  USB disks (never internal drives or a disk with `/`, `/boot`, `/home` or swap mounted), only a real ISO 9660 image,
+  the exact device path typed to confirm, an exclusive open, and an optional SHA-256 check first. **Untested on a real
+  stick.**
+
 ## 0.4.3
 
 - The Surface Laptop 3 webcam advice now says the camera tops out at 640×480 without MJPEG and gives 1280×720

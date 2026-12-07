@@ -12,7 +12,7 @@ from typing import Callable
 
 from . import sysfs
 from .device import Device
-from .hw import battery, camera, display, pen, perf, sleep, thermal
+from .hw import battery, camera, display, pen, perf, sensors, sleep, thermal
 from .pkg import distro as dist, planner
 
 
@@ -114,8 +114,14 @@ def c_battery(x: Ctx):
     b = battery.state()
     if not b.get("present"):
         return _r("battery", t, "skip", "No battery found.")
+    bs = b.get("batteries") or []
     h, cyc = b.get("health_percent"), b.get("cycles")
     detail = f"{b['percent']}% · {b['status']}" + (f" · health {h}% of original" if h else "") + (f" · {cyc} cycles" if cyc else "")
+    if len(bs) > 1:
+        detail += " · " + "; ".join(f"{x['name']} {x['percent']}%" + (f" (health {x['health_percent']}%)" if x.get("health_percent") else "")
+                                    for x in bs)
+        worst = min((x["health_percent"] for x in bs if x.get("health_percent")), default=None)
+        h = worst if worst is not None else h                  # judge by the weakest battery
     if h is None:
         return _r("battery", t, "ok", detail)
     if h < 60:
@@ -194,6 +200,18 @@ def c_camera(x: Ctx):
         return _r("camera", t, "skip", "No camera device found. " + (c["note"] or "The wiki hasn't confirmed this model's camera."),
                   "See the Cameras page.", "camera")
     return _r("camera", t, "skip", "No camera device found; the linux-surface wiki lists this model's camera as unsupported.")
+
+
+def c_sensors(x: Ctx):
+    t = "Screen rotation sensors"
+    s = sensors.state()
+    if not s["accelerometer"]:
+        return _r("sensors", t, "skip", "No accelerometer found, so there is no automatic screen rotation on this device.")
+    if not s["proxy_installed"]:
+        return _r("sensors", t, "warn", "The accelerometer is there, but iio-sensor-proxy isn't installed, so the "
+                  "screen won't rotate by itself.", "Install it from Software & Updates.", "software")
+    return _r("sensors", t, "ok", "Accelerometer found and iio-sensor-proxy is installed."
+              + (" Tablet-mode switch: " + s["tablet_switch"] + "." if s["tablet_switch"] else ""))
 
 
 def c_dtx(x: Ctx):
@@ -303,7 +321,7 @@ def c_dgpu(x: Ctx):
 CHECKS: list[tuple[str, Callable[[Ctx], dict]]] = [
     ("kernel", c_kernel), ("sam", c_sam), ("input", c_input), ("touch", c_touch), ("display", c_display),
     ("perf", c_perf), ("battery", c_battery), ("thermal", c_thermal), ("firmware", c_firmware),
-    ("kerrors", c_kernel_errors), ("wifi", c_wifi), ("camera", c_camera), ("dgpu", c_dgpu), ("dtx", c_dtx), ("sleep", c_sleep),
+    ("kerrors", c_kernel_errors), ("wifi", c_wifi), ("camera", c_camera), ("dgpu", c_dgpu), ("dtx", c_dtx), ("sensors", c_sensors), ("sleep", c_sleep),
     ("services", c_services), ("secureboot", c_secureboot), ("repo", c_repo), ("disk", c_disk),
 ]
 
@@ -351,6 +369,6 @@ TITLES = {
     "input": "Keyboard and touchpad", "touch": "Touchscreen and pen", "display": "Screen brightness control",
     "perf": "Performance profiles", "battery": "Battery", "thermal": "Temperatures and throttling",
     "firmware": "Missing firmware", "kerrors": "Surface driver errors", "wifi": "Wi-Fi", "camera": "Cameras",
-    "dgpu": "Discrete GPU", "dtx": "Surface Book detach daemon", "sleep": "Sleep", "services": "Background services",
+    "dgpu": "Discrete GPU", "dtx": "Surface Book detach daemon", "sensors": "Screen rotation sensors", "sleep": "Sleep", "services": "Background services",
     "secureboot": "Secure Boot and the Surface kernel key", "repo": "Update source", "disk": "Disk space",
 }

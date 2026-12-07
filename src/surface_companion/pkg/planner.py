@@ -15,6 +15,7 @@ from typing import Callable
 
 from .. import sysfs
 from ..device import Device
+from ..hw import sensors
 from . import catalog, distro as dist
 
 Log = Callable[[str], None]
@@ -73,6 +74,8 @@ def applicable(c: catalog.Component, dev: Device, d: dist.Distro) -> tuple[bool,
         return False, "Only for Surface Book"
     if c.only_intel and dev.cpu_vendor != "intel":
         return False, "thermald supports Intel CPUs only"
+    if c.needs == "accelerometer" and not sensors.accelerometers():
+        return False, "This device has no accelerometer"
     if c.id == "libwacom" and not dist.libwacom_surface_ok(d):
         return False, "Known to break on this release (linux-surface issue 2076)"
     return True, ""
@@ -250,13 +253,13 @@ def dtx_status(dev: Device) -> dict | None:
     return {"installed": True, "state": st, "running": services_running(st)}
 
 
-def _service_steps(selected: list[catalog.Component], plan: Plan) -> None:
+def _service_steps(selected: list[catalog.Component], plan: Plan, fresh: bool = False) -> None:
     """After installing, turn the component's services on (system, and --user for whoever is logged in)."""
     for c in selected:
         for unit in c.services:
             plan.steps.append(Step(f"Enable and start {unit}", "cmd", argv=["systemctl", "enable", "--now", unit]))
         if c.user_services:
-            users = active_session_users()
+            users = [] if fresh else active_session_users()
             for unit in c.user_services:
                 for user in users:
                     plan.steps.append(Step(f"Enable and start {unit} for {user}", "cmd",
@@ -264,10 +267,13 @@ def _service_steps(selected: list[catalog.Component], plan: Plan) -> None:
                 if not users:
                     plan.steps.append(Step(f"Enable {unit} for everyone's next login", "cmd",
                                            argv=["systemctl", "--global", "enable", unit]))
-                    plan.notes.append(f"Nobody is logged in right now, so {unit} is enabled for the next login instead.")
+                    if not fresh:
+                        plan.notes.append(f"Nobody is logged in right now, so {unit} is enabled for the next login instead.")
 
 
-def plan_install(ids: list[str], dev: Device, d: dist.Distro) -> Plan:
+def plan_install(ids: list[str], dev: Device, d: dist.Distro, fresh: bool = False) -> Plan:
+    """The steps to install `ids`. With `fresh`, plan for a clean machine: don't look at this one's repositories,
+    logged-in users or Secure Boot state (used to write a setup script for another Surface)."""
     plan = Plan()
     verdict = assess(dev, d)
     plan.level, plan.risks = verdict["level"], verdict["reasons"]
@@ -297,7 +303,7 @@ def plan_install(ids: list[str], dev: Device, d: dist.Distro) -> Plan:
                          "Surface Laptop", "Surface Laptop 2", "Surface Pro (5th Gen)")):
             pkgs_by_id["kernel"].append(catalog.ARCH_EXTRA_MARVELL)
         pkgs_by_id["kernel"].append(catalog.ARCH_EXTRA_INTEL)
-    if "secureboot" in pkgs_by_id and "disabled" in (sysfs.run(["mokutil", "--sb-state"]).stdout or ""):
+    if "secureboot" in pkgs_by_id and not fresh and "disabled" in (sysfs.run(["mokutil", "--sb-state"]).stdout or ""):
         plan.notes.append("Secure Boot is currently off, so the key is not required yet.")
     if not pkgs_by_id:
         plan.blockers.append("Nothing to install for this device.")
@@ -324,7 +330,7 @@ def plan_install(ids: list[str], dev: Device, d: dist.Distro) -> Plan:
         return plan
 
     pkgs = list(dict.fromkeys(p for ps in pkgs_by_id.values() for p in ps))
-    if need_repo and not repo_present(d):
+    if need_repo and (fresh or not repo_present(d)):
         plan.steps += _repo_steps(d)
     if d.family == "debian":
         plan.steps.append(Step("Install packages", "cmd", argv=["apt-get", "install", "-y", *pkgs]))
@@ -335,7 +341,7 @@ def plan_install(ids: list[str], dev: Device, d: dist.Distro) -> Plan:
         plan.steps.append(Step("Update the system and install packages", "cmd",
                                argv=["pacman", "-Syu", "--needed", "--noconfirm", *pkgs]))
         plan.notes.append("Arch installs always update the whole system together with the new packages.")
-    _service_steps([catalog.by_id(cid) for cid in pkgs_by_id], plan)
+    _service_steps([catalog.by_id(cid) for cid in pkgs_by_id], plan, fresh)
     if "kernel" in pkgs_by_id and d.family in ("debian", "arch"):
         plan.notes.append("Check your bootloader afterwards; the Surface kernel must be the one that boots.")
     return plan
