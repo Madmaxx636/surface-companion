@@ -1,0 +1,11 @@
+[Unit]
+Description=Surface Companion: install updates
+Documentation=https://github.com/Madmaxx636/surface-companion
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/surface-companiond --update
+Nice=10
+IOSchedulingClass=idle

@@ -131,6 +131,7 @@ class Daemon:
     # -- sleep/resume: firmware often resets performance mode, so put saved settings back
     def on_login1(self, conn, sender, path, iface, signal, params):
         if signal == "PrepareForSleep" and not params.unpack()[0]:
+            sysfs.run(["systemctl", "start", "--no-block", "surface-companion-update.service"], timeout=20)
             errs = self.settings.reapply()
             if errs:
                 sys.stderr.write("reapply after resume: " + "; ".join(errs) + "\n")
@@ -170,7 +171,15 @@ def main(argv=None):
                     help="print programs using the discrete GPU; exit 1 if there are any (used by the detach handler)")
     ap.add_argument("--repair", action="store_true",
                     help="apply and repair fixes once, then exit (run by surface-companion-repair.service after updates)")
+    ap.add_argument("--update", action="store_true",
+                    help="install updates once if turned on, then exit (run by surface-companion-update.service)")
     a = ap.parse_args(argv)
+    if a.update:
+        from .. import updates
+        from ..fixes import auto
+        if updates.load()["enabled"] and auto.wait_for_package_manager():
+            updates.run(lambda line: print(line, flush=True))
+        return 0
     if a.dgpu_users:
         from ..hw import book
         users = book.dgpu_users()

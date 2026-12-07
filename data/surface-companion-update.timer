@@ -1,0 +1,9 @@
+[Unit]
+Description=Surface Companion: check for updates after start-up and every 12 hours
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=12h
+
+[Install]
+WantedBy=timers.target

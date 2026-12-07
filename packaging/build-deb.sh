@@ -39,6 +39,8 @@ d usr/share/plasma/plasmoids
 cp -r data/plasmoid/org.surfacecompanion.widget "$root/usr/share/plasma/plasmoids/"
 find "$root/usr/share/plasma/plasmoids" -type f -exec chmod 644 {} +
 
+f data/surface-companion-update.service usr/lib/systemd/system/surface-companion-update.service
+f data/surface-companion-update.timer usr/lib/systemd/system/surface-companion-update.timer
 f data/org.surfacecompanion.policy usr/share/polkit-1/actions/org.surfacecompanion.policy
 f data/org.surfacecompanion.Daemon.conf usr/share/dbus-1/system.d/org.surfacecompanion.Daemon.conf
 f data/org.surfacecompanion.Daemon.service usr/share/dbus-1/system-services/org.surfacecompanion.Daemon.service
@@ -130,6 +132,7 @@ if [ "$1" = configure ]; then
         systemctl reload dbus 2>/dev/null || systemctl reload dbus-broker 2>/dev/null || true
         systemctl enable surface-companion.service || true
         systemctl restart surface-companion.service || true
+        systemctl enable --now surface-companion-update.timer || true
     fi
 fi
 exit 0
@@ -140,6 +143,7 @@ set -e
 if [ "$1" = remove ] || [ "$1" = deconfigure ]; then
     if [ -d /run/systemd/system ]; then
         systemctl disable --now surface-companion.service 2>/dev/null || true
+        systemctl disable --now surface-companion-update.timer 2>/dev/null || true
     fi
 fi
 exit 0

@@ -9,6 +9,7 @@ from PyQt6.QtWidgets import (QMenu as _QMenu, QButtonGroup, QFrame, QHBoxLayout,
 
 from . import icons, prefs, theme
 from .backend import Backend
+from .. import updates
 import subprocess
 import time
 
@@ -142,6 +143,13 @@ class MainWindow(QMainWindow):
         self.autofix_timer = QTimer(self, interval=AUTOFIX_POLL_MS)
         self.autofix_timer.timeout.connect(self.check_autofix)
         self.autofix_timer.start()
+        self.updates_timer = QTimer(self, interval=60_000)
+        self.updates_timer.timeout.connect(self.check_updates)
+        self.updates_timer.start()
+        self._hot_since = self._hot_told = None
+        # at login: ask the service to look, then report anything it installed
+        QTimer.singleShot(20_000, lambda: self.backend.call("check_updates_on_login", ok=lambda _: None,
+                                                            err=lambda m: None))
 
     # -- theming
     def restyle(self):
@@ -252,6 +260,30 @@ class MainWindow(QMainWindow):
         if bad:
             self.notify("A fix could not be applied", f"{bad[0]['title']}: {bad[0]['msg']} See the Fixes page.")
 
+    def check_updates(self):
+        self.backend.call("get_updates", ok=self._got_updates, err=lambda m: None)
+
+    def _got_updates(self, s: dict):
+        r = s.get("result")
+        if not r or r["t"] <= int(prefs.get("updates_seen", 0) or 0):
+            return
+        prefs.put("updates_seen", r["t"])
+        told = updates.describe(r)
+        if told:
+            self.notify(*told)
+
+    def _check_temperature(self, th: dict, now: float | None = None):
+        """One notification when the CPU stays very hot for a minute; quiet for 15 minutes after."""
+        now = time.monotonic() if now is None else now
+        cpu = next((t["celsius"] for t in th.get("temps", []) if t["label"] == "CPU"), None)
+        if cpu is None or cpu < 90 or not prefs.get("temp_alert", True):
+            self._hot_since = None
+            return
+        self._hot_since = self._hot_since or now
+        if now - self._hot_since >= 60 and (self._hot_told is None or now - self._hot_told >= 900):
+            self._hot_told = now
+            self.notify("Your Surface is running hot", f"The CPU has been at {cpu:.0f} °C for over a minute.")
+
     def notify(self, title: str, text: str):
         if getattr(self, "tray", None):
             self.tray.showMessage(title, text, icons.app_icon(), 15000)
@@ -325,6 +357,7 @@ class MainWindow(QMainWindow):
         self._record(st["thermal"])
         self._record_clocks(st.get("clocks") or {})
         self._check_charge_reminder(st)
+        self._check_temperature(st["thermal"])
         d = st["device"]
         self.nav["book"].setVisible(d["family"] == "book" or d["has_dtx"])
         cur = self.stack.currentWidget()
