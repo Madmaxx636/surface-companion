@@ -166,9 +166,16 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="surface-companiond")
     ap.add_argument("--session", action="store_true", help="use the session bus (development)")
     ap.add_argument("--insecure-no-auth", action="store_true", help="skip polkit (development only)")
+    ap.add_argument("--dgpu-users", action="store_true",
+                    help="print programs using the discrete GPU; exit 1 if there are any (used by the detach handler)")
     ap.add_argument("--repair", action="store_true",
                     help="apply and repair fixes once, then exit (run by surface-companion-repair.service after updates)")
     a = ap.parse_args(argv)
+    if a.dgpu_users:
+        from ..hw import book
+        users = book.dgpu_users()
+        print(", ".join(f"{u['comm']} (pid {u['pid']})" for u in users[:8]) + (" and more" if len(users) > 8 else ""))
+        sys.exit(1 if users else 0)
     if a.repair:
         actions.run_background(actions.Settings(), "after update", lambda line: print(line, flush=True))
         return

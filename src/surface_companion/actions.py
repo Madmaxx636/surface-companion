@@ -17,8 +17,8 @@ from typing import Callable
 from . import automation, device, fixes, stress, sysfs, systemtest
 from .fixes import auto as autofix, virtualcam
 from .fixes.base import Ctx
-from .hw import battery, book, camera, clocks, display, pen, perf, sleep, thermal
-from .pkg import community, distro as dist, nvidia, planner
+from .hw import battery, book, camera, clocks, display, pen, perf, sensors, sleep, thermal
+from .pkg import community, distro as dist, media, nvidia, planner
 
 POLKIT_READ = ""                                   # no authorisation needed
 POLKIT_CONTROL = "org.surfacecompanion.control"
@@ -130,7 +130,7 @@ def fast_state() -> dict:
 
 def slow_state() -> dict:
     dev = get_device()
-    return _slow_cache.get(lambda: {"pen": pen.state(), "camera": camera.state(dev.model, dev.sku, planner.active_session_users()),
+    return _slow_cache.get(lambda: {"pen": pen.state(), "sensors": sensors.state(), "camera": camera.state(dev.model, dev.sku, planner.active_session_users()),
                                     "dtx": planner.dtx_status(dev),
                                     "virtualcam": virtualcam.status(planner.active_session_users())})
 
@@ -283,6 +283,25 @@ def build(settings: Settings) -> dict[str, Action]:
         autofix.record_manual_revert(autofix.system_state_path(), f.id)     # never put back automatically
         return f"{f.title}: undone"
 
+    def write_installer(a, log):
+        for k in ("iso", "device", "confirm"):
+            if not isinstance(a.get(k), str) or not a[k]:
+                raise ValueError(f"Missing {k}")
+        sha = a.get("sha256")
+        if sha is not None and not (isinstance(sha, str) and re.fullmatch(r"[0-9a-fA-F]{0,64}", sha)):
+            raise ValueError("Invalid checksum")
+        try:
+            r = media.write_iso(a["iso"], a["device"], a["confirm"], log, expected_sha256=sha or None)
+        except media.MediaError as e:
+            raise RuntimeError(str(e)) from e
+        return f"Written to {r['device']} and verified."
+
+    def list_usb_drives(a):
+        try:
+            return media.usb_drives()
+        except media.MediaError as e:
+            raise RuntimeError(str(e)) from e
+
     def get_autofix(a):
         return autofix.summary(autofix.system_state_path())
 
@@ -424,6 +443,8 @@ def build(settings: Settings) -> dict[str, Action]:
         "set_virtualcam": Action(POLKIT_CONTROL, lambda a: virtualcam.set_running(bool(a["on"]), planner.active_session_users())),
         "get_dgpu_users": Action(POLKIT_READ, lambda a: book.dgpu_users()),
         # privileged jobs
+        "list_usb_drives": Action(POLKIT_READ, list_usb_drives),
+        "write_installer": Action(POLKIT_ADMIN, write_installer, job=True),
         "get_autofix": Action(POLKIT_READ, get_autofix),
         "set_autofix": Action(POLKIT_ADMIN, set_autofix),
         "set_fix_keep": Action(POLKIT_ADMIN, set_fix_keep),

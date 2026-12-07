@@ -14,7 +14,7 @@ from .. import sysfs
 from ..device import REBOOT_PCI_MODELS, MARVELL_MODELS, INTEL_12TH, PINCTRL_ICELAKE, PINCTRL_TIGERLAKE
 from ..hw import bluetooth, camera as hwcamera, sleep as _sleep, wireless
 from ..pkg import planner as _planner
-from . import general, memory, models, virtualcam
+from . import dgpu, general, memory, models, virtualcam
 from . import bootloader
 from .base import Ctx, Fix, Log, is_managed, remove_managed, sh, write_managed
 
@@ -797,6 +797,11 @@ def _marvell_fw_apply(c: Ctx, log: Log) -> None:
     sh(["pacman", "-S", "--needed", "--noconfirm", "linux-firmware-marvell"], log)
 
 
+_PALM = models.file_fix("/etc/iptsd.d/60-surface-companion-palm-rejection.conf",
+                        "[Touchscreen]\nDisableOnPalm = true\nDisableOnStylus = true\n",
+                        after_apply=models.restart_iptsd, after_revert=models.restart_iptsd)
+
+
 def build() -> list[Fix]:
     surface = lambda c: c.dev.is_surface   # noqa: E731
     return [
@@ -954,6 +959,39 @@ def build() -> list[Fix]:
             applies=lambda c: surface(c) and memory.hibernate_applies(c),
             detect=memory.hibernate_detect, apply=memory.hibernate_apply, revert=memory.hibernate_revert,
             note=memory.hibernate_note, reboot=True),
+        Fix("dgpu-power-save", "Let the NVIDIA GPU power down when idle (Surface Book)",
+            "Writes the settings the Surface Hotplug wiki gives for runtime power management of the discrete GPU: a "
+            "udev rule that sets it to auto and the NVIDIA driver options for automatic D3cold. Without them the GPU "
+            "can idle at 10 W or more and warm the device. Takes effect after a restart.",
+            "Graphics", dgpu.HOTPLUG_WIKI, "optional",
+            applies=lambda c: surface(c) and dgpu.pm_applies(c),
+            detect=dgpu.pm_detect, apply=dgpu.pm_apply, revert=dgpu.pm_revert, note=dgpu.pm_note, reboot=True),
+        Fix("nvidia-persistenced-off", "Stop nvidia-persistenced from keeping the GPU awake (Surface Book)",
+            "The wiki says the NVIDIA persistence daemon prevents the GPU from entering D3cold. This turns it off.",
+            "Graphics", dgpu.HOTPLUG_WIKI, "optional",
+            applies=lambda c: surface(c) and dgpu.persistenced_applies(c),
+            detect=dgpu.persistenced_detect, apply=dgpu.persistenced_apply, revert=dgpu.persistenced_revert),
+        Fix("nvidia-sleep-hooks", "Let the NVIDIA driver sleep and wake with the device (Surface Book)",
+            "The wiki asks for NVIDIA's suspend, hibernate and resume services to be enabled, so the device can sleep "
+            "even while the NVIDIA driver is loaded.",
+            "Graphics", dgpu.HOTPLUG_WIKI, "optional",
+            applies=lambda c: surface(c) and dgpu.sleep_hooks_applies(c),
+            detect=dgpu.sleep_hooks_detect, apply=dgpu.sleep_hooks_apply, revert=dgpu.sleep_hooks_revert),
+        Fix("detach-gpu-guard", "Refuse to unlock the screen while the NVIDIA GPU is busy (Surface Book)",
+            "Makes the detach daemon's handler check for programs using the NVIDIA GPU, and abort the detach "
+            "(the latch stays locked; the reason goes to the system log) until they are closed. The Detach button in "
+            "this app already asks first; this covers the hardware button. Keeps the stock handler's USB unmounting. "
+            "Untested on hardware: written from the daemon's documented handler contract.",
+            "Surface Book", "https://github.com/linux-surface/surface-dtx-daemon", "optional",
+            applies=lambda c: surface(c) and dgpu.guard_applies(c),
+            detect=dgpu.guard_detect, apply=dgpu.guard_apply, revert=dgpu.guard_revert, note=dgpu.guard_note),
+        Fix("iptsd-palm-rejection", "Ignore touch while the pen or a palm is on the screen",
+            "Sets iptsd's DisableOnStylus and DisableOnPalm for the touchscreen: the screen stops reacting to your "
+            "hand while the pen is near it or a palm rests on it, so you can write without stray touches. Written "
+            "as a drop-in file in /etc/iptsd.d and iptsd is restarted.",
+            "Touch", "https://github.com/linux-surface/iptsd", "optional",
+            applies=lambda c: surface(c) and sysfs.have("iptsd") and general.has_touchscreen(),
+            detect=_PALM[0], apply=_PALM[1], revert=_PALM[2]),
         Fix("dualboot-clock", "Clock is wrong after starting Windows",
             "Windows keeps the hardware clock in local time and Linux in UTC, so the time jumps when you switch. "
             "This makes Linux use local time too. Only shown when Windows is installed.",

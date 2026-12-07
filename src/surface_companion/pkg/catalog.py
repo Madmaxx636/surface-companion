@@ -31,6 +31,7 @@ class Component:
     services: tuple[str, ...] = ()            # system units to enable and start after installing
     user_services: tuple[str, ...] = ()       # systemd --user units to enable and start for the logged-in user
     only_intel: bool = False
+    needs: str = ""                           # a hardware requirement checked at planning time, e.g. "accelerometer"
     reboot: bool = False
     check_pkg: dict[str, str] = field(default_factory=dict)   # family -> package queried for "installed"
 
@@ -79,6 +80,15 @@ COMPONENTS: list[Component] = [
         needs_repo=True, only_book=True, models=("Surface Book 2", "Surface Book 3"),
         services=("surface-dtx-daemon.service",), user_services=("surface-dtx-userd.service",),
         check_pkg={"debian": "surface-dtx-daemon", "fedora": "surface-dtx-daemon", "arch": "surface-dtx-daemon"}),
+    Component(
+        "sensors", "Screen rotation sensors (iio-sensor-proxy)",
+        "Turns the accelerometer into automatic screen rotation on tablets and convertibles. The wiki lists it as the "
+        "sensors package for models that have one.",
+        {"debian": ["iio-sensor-proxy"], "fedora": ["iio-sensor-proxy"], "arch": ["iio-sensor-proxy"],
+         "suse": ["iio-sensor-proxy"]},
+        needs="accelerometer",
+        check_pkg={"debian": "iio-sensor-proxy", "fedora": "iio-sensor-proxy", "arch": "iio-sensor-proxy",
+                   "suse": "iio-sensor-proxy"}),
     Component(
         "thermald", "Thermal daemon (thermald)",
         "Throttles gently before the hardware throttles hard, avoiding long drops to 400 MHz.",
