@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
+
+A Plasma widget, and a tray icon that works on Wayland.
 
 - **Plasma widget:** on KDE Plasma 6, add "Surface Companion" from Add Widgets for a native popup: temperatures with
   bars and a recent CPU graph, fan speed, performance mode buttons, the keyboard backlight and, on a Surface Book,
