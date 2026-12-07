@@ -17,6 +17,7 @@ from .dialogs import JobDialog, confirm, confirm_risk, notify
 from .welcome import Tour, WelcomeWizard
 from .pages import (BookPage, CameraPage, DisplayPage, FixesPage, OverviewPage, PenPage, PerformancePage,
                     PowerPage, SoftwarePage, TestPage)
+from .tray import TrayPopup, tooltip as tray_tooltip
 from .widgets import label
 
 AUTOFIX_POLL_MS = 5 * 60 * 1000
@@ -163,18 +164,30 @@ class MainWindow(QMainWindow):
         self.tray.setToolTip("Surface Companion")
         self.tray_menu = QMenu()
         self.tray.setContextMenu(self.tray_menu)
-        self.tray.activated.connect(lambda r: self.showNormal() or self.activateWindow()
-                                    if r == QSystemTrayIcon.ActivationReason.Trigger else None)
+        self.tray_popup = TrayPopup(self)
+        self.tray.activated.connect(self._tray_clicked)
         self._tray_profiles = ()
         self.tray.show()
+
+    def _tray_clicked(self, reason):
+        R = QSystemTrayIcon.ActivationReason
+        if reason == R.Trigger:
+            if self.tray_popup.isVisible():
+                self.tray_popup.hide()
+            else:
+                self.tray_popup.update_state(self.state or {})
+                self.tray_popup.show_near(self.tray.geometry())
+        elif reason == R.DoubleClick:
+            self.tray_popup.hide()
+            self.showNormal()
+            self.activateWindow()
 
     def _update_tray(self):
         if not self.tray or not self.state:
             return
-        th = self.state["thermal"]
-        bits = [f"{t['label']} {t['celsius']:.0f} °C" for t in th["temps"][:1]]
-        bits += [f"{f['rpm']} RPM" for f in th["fans"][:1]]
-        self.tray.setToolTip("Surface Companion" + ("\n" + " · ".join(bits) if bits else ""))
+        self.tray.setToolTip(tray_tooltip(self.state))
+        if self.tray_popup.isVisible():
+            self.tray_popup.update_state(self.state)
         perf = self.state["performance"]
         ids = tuple(c["id"] for c in perf.get("choices", [])) if perf.get("available") else ()
         if ids != self._tray_profiles:
