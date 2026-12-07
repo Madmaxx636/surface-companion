@@ -89,7 +89,7 @@ Debian, Ubuntu and derivatives: build and install the package.
 ```
 
 ```bash
-sudo apt install ./dist/surface-companion_0.5.0_all.deb
+sudo apt install ./dist/surface-companion_0.6.0_all.deb
 ```
 
 Any distribution: the install script.

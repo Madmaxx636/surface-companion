@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
+
+The tray icon gets readings and a quick panel, and the GPU temperature is shown.
 
 - **GPU temperature:** the temperature panel shows the NVIDIA GPU's temperature on devices that use the proprietary
   driver (Surface Book 2 and 3), read with `nvidia-smi`. It is only read while the GPU is already awake, so a powered-down
