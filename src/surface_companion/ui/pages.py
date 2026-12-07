@@ -14,7 +14,7 @@ from ..device import Device
 from ..pkg import community, distro as dist, usbkit
 from .dialogs import JobDialog, confirm, confirm_risk, notify
 from . import prefs
-from .. import handson as hands
+from .. import handson as hands, updates
 from .widgets import (Banner, Card, ChoiceGroup, Pill, Row, SliderRow, Sparkline, Toggle, button, label, separator)
 
 
@@ -1486,6 +1486,35 @@ class SoftwarePage(Page):
         self.upd.add_layout(r)
         self.body.addWidget(self.upd)
 
+        au = Card("Automatic updates")
+        self.au_on = Toggle()
+        self.au_on.clicked.connect(lambda on: self.act("set_updates", {"enabled": on}, ok=lambda _: self.load_updates()))
+        au.add(Row("Install updates by itself", "In the background, without a password: after start-up, at login, after "
+                   "waking and every 12 hours. You get a notification, and it never restarts for you.", self.au_on))
+        self.au_parts = {}
+        for key, title, desc in (("app", "Surface Companion", "New releases from GitHub, checksum checked."),
+                                 ("system", "System packages", "Includes the linux-surface kernel and drivers."),
+                                 ("flatpak", "Flatpak apps", ""),
+                                 ("firmware", "Firmware", "Only on mains power.")):
+            t = self.au_parts[key] = Toggle()
+            t.clicked.connect(lambda on, k=key: self.act("set_updates", {"parts": {k: on}},
+                                                         ok=lambda _: self.load_updates()))
+            row = Row(title, desc, t)
+            au.add(row)
+            if key == "firmware":
+                self.au_firmware = row
+        self.au_last = label("", "muted")
+        au.add(self.au_last)
+        au.add(button("Update now", on_click=lambda: self.act("run_updates_now", ok=lambda _: self.win.toast(
+            "Updating in the background. You'll be told when it's done."))))
+        au.add(separator())
+        self.temp_alert = Toggle()
+        self.temp_alert.setChecked(prefs.get("temp_alert", True))
+        self.temp_alert.clicked.connect(lambda on: prefs.put("temp_alert", on))
+        au.add(Row("High temperature warning", "A notification when the CPU stays at 90 °C or more for a minute.",
+                   self.temp_alert))
+        self.body.addWidget(au)
+
         self.prep = self.adv(Card("Prepare another Surface"))
         self.prep.add(label("Makes a folder to put on a USB stick next to your distribution's installer. After you install "
                             "your distribution on the other Surface, run its script to add the Surface kernel and drivers "
@@ -1607,7 +1636,27 @@ class SoftwarePage(Page):
                           "sha256": self.usb_sha.text().strip().lower()},
                          lambda ok_, msg: self.refresh_usb())
 
+    def load_updates(self):
+        self.b.call("get_updates", ok=self.show_updates, err=lambda m: None)
+
+    def show_updates(self, s: dict):
+        self.au_on.setChecked(s["enabled"])
+        for k, t in self.au_parts.items():
+            t.setChecked(s["parts"].get(k, False))
+            t.setEnabled(s["enabled"])
+        self.au_firmware.set_desc("Only on mains power." if s.get("have_fwupd", True) else
+                                  "fwupd isn't installed, so firmware is skipped. Install the fwupd package.")
+        r = s.get("result")
+        if not r:
+            self.au_last.setText("Not run yet.")
+            return
+        told = updates.describe(r)
+        self.au_last.setText(f"Last run {time.strftime('%d %b %H:%M', time.localtime(r['t']))}: "
+                             + (told[1] if told else "everything was up to date.")
+                             + "".join(f"\nSkipped a software source: {w}" for w in r.get("warnings", [])))
+
     def on_show(self):
+        self.load_updates()
         self.b.call("get_software", ok=self.render, err=self.win.toast)
         if self.win.advanced:
             self.refresh_usb()

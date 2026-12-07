@@ -17,6 +17,7 @@ from typing import Callable
 from . import automation, device, fixes, stress, sysfs, systemtest
 from .fixes import auto as autofix, virtualcam
 from .fixes.base import Ctx
+from . import updates
 from .hw import battery, book, camera, clocks, display, pen, perf, sensors, sleep, thermal
 from .pkg import community, distro as dist, media, nvidia, planner
 
@@ -308,6 +309,13 @@ def build(settings: Settings) -> dict[str, Action]:
     def set_autofix(a):
         autofix.set_enabled(autofix.system_state_path(), bool(a["enabled"]))
 
+    def start_updates(a):
+        if a.get("force"):
+            s = updates.load()
+            s["force"] = True
+            updates.save(s)
+        sysfs.run(["systemctl", "start", "--no-block", "surface-companion-update.service"], timeout=20)
+
     def set_fix_keep(a):
         f = fixes.get(str(a["id"]))
         if f.level == "advisory" or not f.apply:
@@ -446,6 +454,11 @@ def build(settings: Settings) -> dict[str, Action]:
         "list_usb_drives": Action(POLKIT_READ, list_usb_drives),
         "write_installer": Action(POLKIT_ADMIN, write_installer, job=True),
         "get_autofix": Action(POLKIT_READ, get_autofix),
+        "get_updates": Action(POLKIT_READ, lambda a: {**updates.load(), "have_fwupd": sysfs.have("fwupdmgr")}),
+        # no password: it only starts the run an administrator already switched on
+        "check_updates_on_login": Action(POLKIT_READ, lambda a: start_updates({})),
+        "run_updates_now": Action(POLKIT_CONTROL, lambda a: start_updates({"force": True})),
+        "set_updates": Action(POLKIT_ADMIN, lambda a: updates.configure(a.get("enabled"), a.get("parts"))),
         "set_autofix": Action(POLKIT_ADMIN, set_autofix),
         "set_fix_keep": Action(POLKIT_ADMIN, set_fix_keep),
         "retry_fix": Action(POLKIT_ADMIN, retry_fix),

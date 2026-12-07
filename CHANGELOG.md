@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.0
+
+Automatic updates and a high-temperature warning.
+
+- **Automatic updates** (off until you turn it on, under Software & Updates): installs new Surface Companion releases,
+  system packages including linux-surface, Flatpak apps and firmware in the background without a password. It runs
+  after start-up, at login, after waking and every 12 hours, and a notification says what was updated and whether to
+  restart. It never restarts by itself, never removes packages on Debian-based systems, waits when the battery is below
+  30% or the connection is metered, and only updates firmware on mains power. Discover and other software centres are
+  refreshed afterwards. A software source that fails to refresh is skipped and named instead of blocking the rest.
+- **High temperature warning:** a notification when the CPU stays at 90 °C or more for a minute.
+
 ## 0.7.0
 
 A Plasma widget, and a tray icon that works on Wayland.
