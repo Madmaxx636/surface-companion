@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **Plasma widget:** on KDE Plasma 6, add "Surface Companion" from Add Widgets for a native popup: temperatures with
+  bars and a recent CPU graph, fan speed, performance mode buttons, the keyboard backlight and, on a Surface Book,
+  Detach screen. The tooltip shows temperatures and fan speed. It uses a new `surface-companion-ctl` command and
+  hides whatever your Surface doesn't have.
+- **Tray icon fix:** clicking the tray icon did nothing on Wayland, because the quick panel was a popup window that
+  Wayland refuses to open. The tray icon now has a normal right-click menu (readings, performance mode, keyboard
+  backlight, Detach, Open, Quit) and a click opens the window again. The quick panel from 0.6.0 is gone.
+- Only one window: starting the app again, or using the widget's buttons, brings the running window forward.
+  `surface-companion --page NAME` opens a page.
+
 ## 0.6.0
 
 The tray icon gets readings and a quick panel, and the GPU temperature is shown.
