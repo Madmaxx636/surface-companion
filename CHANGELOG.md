@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **GPU temperature:** the temperature panel shows the NVIDIA GPU's temperature on devices that use the proprietary
+  driver (Surface Book 2 and 3), read with `nvidia-smi`. It is only read while the GPU is already awake, so a powered-down
+  GPU is never woken just to be measured.
+
 ## 0.5.0
 
 Surface Book 2 extras, and a way to carry the Surface kernel to a fresh install.
