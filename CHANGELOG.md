@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 Surface Book 2 extras, and a way to carry the Surface kernel to a fresh install.
 
