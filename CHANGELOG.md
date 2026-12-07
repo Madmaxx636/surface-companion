@@ -5,6 +5,9 @@
 - **GPU temperature:** the temperature panel shows the NVIDIA GPU's temperature on devices that use the proprietary
   driver (Surface Book 2 and 3), read with `nvidia-smi`. It is only read while the GPU is already awake, so a powered-down
   GPU is never woken just to be measured.
+- **Tray quick panel:** hovering the tray icon shows temperatures and fan speed. Clicking it opens a small panel with
+  performance mode buttons, the keyboard backlight, a recent temperature graph and, on a Surface Book, a Detach button
+  (it uses the same GPU-in-use check and confirmation as the Book page). Double-click opens the full window.
 
 ## 0.5.0
 
