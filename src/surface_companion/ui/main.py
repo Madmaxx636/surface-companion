@@ -17,7 +17,7 @@ from .dialogs import JobDialog, confirm, confirm_risk, notify
 from .welcome import Tour, WelcomeWizard
 from .pages import (BookPage, CameraPage, DisplayPage, FixesPage, OverviewPage, PenPage, PerformancePage,
                     PowerPage, SoftwarePage, TestPage)
-from .tray import TrayPopup, tooltip as tray_tooltip
+from .tray import TrayMenu, tooltip as tray_tooltip
 from .widgets import label
 
 AUTOFIX_POLL_MS = 5 * 60 * 1000
@@ -162,52 +162,17 @@ class MainWindow(QMainWindow):
             return
         self.tray = QSystemTrayIcon(icons.app_icon(), self)
         self.tray.setToolTip("Surface Companion")
-        self.tray_menu = QMenu()
-        self.tray.setContextMenu(self.tray_menu)
-        self.tray_popup = TrayPopup(self)
-        self.tray.activated.connect(self._tray_clicked)
-        self._tray_profiles = ()
+        self.tray_ui = TrayMenu(self)
+        self.tray.setContextMenu(self.tray_ui.menu)
+        self.tray.activated.connect(lambda r: self.showNormal() or self.activateWindow()
+                                    if r == QSystemTrayIcon.ActivationReason.Trigger else None)
         self.tray.show()
-
-    def _tray_clicked(self, reason):
-        R = QSystemTrayIcon.ActivationReason
-        if reason == R.Trigger:
-            if self.tray_popup.isVisible():
-                self.tray_popup.hide()
-            else:
-                self.tray_popup.update_state(self.state or {})
-                self.tray_popup.show_near(self.tray.geometry())
-        elif reason == R.DoubleClick:
-            self.tray_popup.hide()
-            self.showNormal()
-            self.activateWindow()
 
     def _update_tray(self):
         if not self.tray or not self.state:
             return
         self.tray.setToolTip(tray_tooltip(self.state))
-        if self.tray_popup.isVisible():
-            self.tray_popup.update_state(self.state)
-        perf = self.state["performance"]
-        ids = tuple(c["id"] for c in perf.get("choices", [])) if perf.get("available") else ()
-        if ids != self._tray_profiles:
-            self._tray_profiles = ids
-            self.tray_menu.clear()
-            for c in ([{"id": "system", "label": "System"}] + perf["choices"]) if perf.get("available") else []:
-                a = QAction(c["label"], self.tray_menu)
-                a.setCheckable(True)
-                a.triggered.connect(lambda _=False, cid=c["id"]: self.backend.call(
-                    "set_profile", {"profile": cid}, ok=lambda _: self.refresh(), err=self.toast))
-                a.setData(c["id"])
-                self.tray_menu.addAction(a)
-            self.tray_menu.addSeparator()
-            self.tray_menu.addAction("Open Surface Companion", lambda: (self.showNormal(), self.activateWindow()))
-            self.tray_menu.addAction("Quit", self.close_for_real)
-        ovs = self.state.get("overrides") or {}
-        for a in self.tray_menu.actions():
-            if a.data():
-                a.setChecked(not ovs.get("auto_profile") and
-                             a.data() == (perf.get("current") if ovs.get("profile") else "system"))
+        self.tray_ui.update_state(self.state)
 
     def close_for_real(self):
         self.tray = None
@@ -334,6 +299,16 @@ class MainWindow(QMainWindow):
         if not self.software:
             return None
         return next((c for c in self.software["components"] if c["id"] == cid), None)
+
+    def show_page(self, page: str = "", detach: bool = False):
+        """Bring the window forward, on a page; with detach, start detaching the screen."""
+        self.showNormal()
+        self.activateWindow()
+        if detach:
+            self.goto("book")
+            QTimer.singleShot(300, self.pages["book"].detach)
+        elif page in self.nav:
+            self.goto(page)
 
     def goto(self, key: str):
         self.nav[key].setChecked(True)

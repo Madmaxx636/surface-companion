@@ -25,7 +25,8 @@ fi
 if [[ $mode == uninstall ]]; then
   systemctl disable --now surface-companion.service 2>/dev/null || true
   rm -rf "$LIB"
-  rm -f /usr/bin/surface-companion /usr/bin/surface-companiond \
+  rm -rf /usr/share/plasma/plasmoids/org.surfacecompanion.widget
+  rm -f /usr/bin/surface-companion /usr/bin/surface-companiond /usr/bin/surface-companion-ctl \
         /usr/share/polkit-1/actions/org.surfacecompanion.policy \
         /usr/share/dbus-1/system.d/org.surfacecompanion.Daemon.conf \
         /usr/share/dbus-1/system-services/org.surfacecompanion.Daemon.service \
@@ -67,7 +68,15 @@ cat > /usr/bin/surface-companiond <<'W'
 #!/bin/sh
 PYTHONPATH=/usr/lib/surface-companion exec python3 -m surface_companion.daemon.service "$@"
 W
-chmod 755 /usr/bin/surface-companion /usr/bin/surface-companiond
+cat > /usr/bin/surface-companion-ctl <<'W'
+#!/bin/sh
+PYTHONPATH=/usr/lib/surface-companion exec python3 -m surface_companion.ctl "$@"
+W
+chmod 755 /usr/bin/surface-companion /usr/bin/surface-companiond /usr/bin/surface-companion-ctl
+rm -rf /usr/share/plasma/plasmoids/org.surfacecompanion.widget
+install -d /usr/share/plasma/plasmoids
+cp -r "$here/data/plasmoid/org.surfacecompanion.widget" /usr/share/plasma/plasmoids/
+chmod -R a+rX /usr/share/plasma/plasmoids/org.surfacecompanion.widget
 
 install -Dm644 "$here/data/org.surfacecompanion.policy" /usr/share/polkit-1/actions/org.surfacecompanion.policy
 install -Dm644 "$here/data/org.surfacecompanion.Daemon.conf" /usr/share/dbus-1/system.d/org.surfacecompanion.Daemon.conf

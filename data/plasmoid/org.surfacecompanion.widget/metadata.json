@@ -1,0 +1,15 @@
+{
+    "KPlugin": {
+        "Id": "org.surfacecompanion.widget",
+        "Name": "Surface Companion",
+        "Description": "Temperatures, fan, performance mode and keyboard backlight for your Surface",
+        "Icon": "surface-companion",
+        "Category": "System Information",
+        "Authors": [{"Name": "Surface Companion"}],
+        "License": "MIT",
+        "Version": "0.1",
+        "EnabledByDefault": true
+    },
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

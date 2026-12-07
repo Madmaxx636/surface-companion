@@ -4,7 +4,8 @@ import argparse
 import os
 import sys
 
-from PyQt6.QtCore import QTimer
+from PyQt6.QtCore import QObject, QTimer, pyqtSlot
+from PyQt6.QtDBus import QDBusConnection
 from PyQt6.QtWidgets import QApplication
 
 from . import theme
@@ -12,10 +13,23 @@ from .backend import Backend
 from .main import MainWindow
 
 
+class AppService(QObject):
+    """Lets the desktop widget bring this window forward instead of starting a second copy."""
+    def __init__(self, win):
+        super().__init__()
+        self.win = win
+
+    @pyqtSlot(str, bool)
+    def Show(self, page: str, detach: bool):
+        self.win.show_page(page, detach)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="surface-companion")
     ap.add_argument("--session-bus", action="store_true", help="talk to a daemon on the session bus (development)")
     ap.add_argument("--hidden", action="store_true", help="start in the tray without showing the window")
+    ap.add_argument("--page", help="open this page of the window (for example: book)")
+    ap.add_argument("--detach", action="store_true", help="open the Book page and start detaching the screen")
     a, qt_args = ap.parse_known_args(argv)
     app = QApplication([sys.argv[0], *qt_args])
     app.setApplicationName("Surface Companion")
@@ -28,6 +42,13 @@ def main(argv=None) -> int:
     app.setQuitOnLastWindowClosed(win.tray is None)
     if not (a.hidden and win.tray):
         win.show()
+    if a.page or a.detach:
+        win.show_page(a.page, a.detach)
+    bus = QDBusConnection.sessionBus()
+    service = AppService(win)
+    if bus.registerService("org.surfacecompanion.App"):
+        bus.registerObject("/App", "org.surfacecompanion.App", service,
+                           QDBusConnection.RegisterOption.ExportAllSlots)
     QTimer.singleShot(15000, win.start_autofix)          # per-user fixes at login, for every account
     if not os.environ.get("SC_SKIP_WELCOME"):
         QTimer.singleShot(600, win.maybe_first_run)
