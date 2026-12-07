@@ -48,6 +48,25 @@ def _zones() -> list[dict]:
     return out
 
 
+def _nvidia_temp() -> float | None:
+    """The NVIDIA GPU's temperature from nvidia-smi, which has no hwmon entry with the proprietary driver.
+    Only asked while the GPU is already awake: querying a powered-down dGPU would wake it and drain the battery."""
+    if not sysfs.have("nvidia-smi"):
+        return None
+    for d in sysfs.glob("/sys/bus/pci/devices/*"):
+        if sysfs.read(d / "vendor") == "0x10de" and (sysfs.read(d / "class", "") or "").startswith("0x03"):
+            if sysfs.read(d / "power/runtime_status") != "active":
+                return None
+            break
+    else:
+        return None
+    r = sysfs.run(["nvidia-smi", "--query-gpu=temperature.gpu", "--format=csv,noheader,nounits"], timeout=5)
+    try:
+        return float(r.stdout.strip().splitlines()[0]) if r.returncode == 0 else None
+    except (ValueError, IndexError):
+        return None
+
+
 def _cooling() -> dict:
     """Thermal throttle state: how far the kernel has had to pull the CPU/fans back."""
     cpu_cur = cpu_max = 0
@@ -82,6 +101,11 @@ def state() -> dict:
         pkg = next((z for z in zones if z["type"] == "x86_pkg_temp"), None)
         if pkg:
             primary.insert(0, {"label": "CPU", "celsius": pkg["celsius"], "crit": None})
+    if not any(p["label"] == "GPU" for p in primary):
+        g = _nvidia_temp()
+        if g is not None:
+            at = next((i for i, p in enumerate(primary) if p["label"] == "Chassis"), len(primary))
+            primary.insert(at, {"label": "GPU", "celsius": g, "crit": None})
     cooling = _cooling()
     unit = sysfs.run(["systemctl", "is-active", "thermald"]).stdout.strip() if sysfs.have("systemctl") else ""
     return {
