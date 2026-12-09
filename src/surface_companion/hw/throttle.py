@@ -1,0 +1,246 @@
+"""Thermal limits for Intel Surfaces: the temperature the CPU throttles at, its power limits, and turbo.
+
+Only ever lowers them. The firmware's own values are recorded each boot before anything is written, and every
+setting is clamped to them, so the worst a setting can do is make the machine slower. The service re-checks every few
+seconds because thermald, the firmware or a resume can put other values back; that also follows plugging in.
+"""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+from .. import automation, sysfs
+
+PRESETS = {"default": "Default", "balanced": "Balanced", "cool": "Cool", "quiet": "Quiet", "custom": "Custom"}
+#          °C below factory, share of factory sustained power, share of burst power, turbo
+_SHAPE = {"balanced": (5, 0.80, 0.70, True), "cool": (12, 0.60, 0.45, True), "quiet": (18, 0.40, 0.30, False)}
+SOURCES = ("ac", "battery")
+MIN_TEMP, MIN_WATTS = 60, 5
+MAX_PERF = "/sys/devices/system/cpu/intel_pstate/max_perf_pct"
+MIN_PERF = 30
+NO_TURBO = "/sys/devices/system/cpu/intel_pstate/no_turbo"
+
+
+def state_path() -> Path:
+    return Path(os.environ.get("SC_STATE_DIR", "/var/lib/surface-companion")) / "throttle.json"
+
+
+def load() -> dict:
+    s = {"ac": {"preset": "default"}, "battery": {"preset": "default"}, "factory": None, "boot": None, "changed": False}
+    try:
+        s.update(json.loads(state_path().read_text()))
+    except (OSError, ValueError):
+        pass
+    return s
+
+
+def save(s: dict) -> None:
+    p = state_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(s, indent=1))
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, p)
+
+
+# ------------------------------------------------------------------ hardware
+
+def _tcc() -> Path | None:
+    return next((c / "cur_state" for c in sysfs.glob("/sys/class/thermal/cooling_device*")
+                 if sysfs.read(c / "type") == "TCC Offset"), None)
+
+
+def _tjmax() -> int:
+    for h in sysfs.glob("/sys/class/hwmon/hwmon*"):
+        if sysfs.read(h / "name") == "coretemp":
+            v = sysfs.read_int(h / "temp1_crit")
+            if v:
+                return v // 1000
+    return 100
+
+
+def _limits() -> dict[str, list[str]]:
+    """{"pl1": [files], "pl2": [files]} across the package power domains (there is often a second, MMIO one)."""
+    out: dict[str, list[str]] = {"pl1": [], "pl2": []}
+    for d in sysfs.glob("/sys/class/powercap/intel-rapl*:*"):
+        if not (sysfs.read(d / "name") or "").startswith("package"):
+            continue
+        for i in (0, 1):
+            kind = {"long_term": "pl1", "short_term": "pl2"}.get(sysfs.read(d / f"constraint_{i}_name"))
+            if kind and sysfs.read_int(d / f"constraint_{i}_power_limit_uw"):
+                out[kind].append(str(d / f"constraint_{i}_power_limit_uw"))
+    return out
+
+
+def _read_hardware() -> dict:
+    tcc = _tcc()
+    lim = _limits()
+    return {"offset": sysfs.read_int(tcc) if tcc else None,
+            "files": {f: sysfs.read_int(f) for kind in lim.values() for f in kind},
+            "no_turbo": sysfs.read_int(NO_TURBO)}
+
+
+def supported() -> bool:
+    return _tcc() is not None or any(_limits().values())
+
+
+def _boot_id() -> str:
+    return sysfs.read("/proc/sys/kernel/random/boot_id", "") or ""
+
+
+def factory(s: dict) -> dict:
+    """The firmware's values for this boot, recording them first if this boot hasn't been seen."""
+    if s["factory"] is None or s["boot"] != _boot_id():
+        s.update(factory=_read_hardware(), boot=_boot_id(), changed=False)
+        save(s)
+    return s["factory"]
+
+
+def _watts(fac: dict, files: list[str]) -> int | None:
+    values = [fac["files"][f] for f in files if fac["files"].get(f)]
+    return round(max(values) / 1_000_000) if values else None
+
+
+def ranges(fac: dict) -> dict:
+    lim = _limits()
+    temp = None if fac["offset"] is None else _tjmax() - fac["offset"]
+    return {"temp": temp, "pl1": _watts(fac, lim["pl1"]), "pl2": _watts(fac, lim["pl2"]),
+            "turbo": None if fac["no_turbo"] is None else not fac["no_turbo"]}
+
+
+def resolve(setting: dict, top: dict) -> dict:
+    """A preset or custom setting as numbers, never above the factory's."""
+    preset = setting.get("preset", "default")
+    if preset == "default":
+        return dict(top)
+    if preset == "custom":
+        want = {k: setting.get(k, top[k]) for k in ("temp", "pl1", "pl2", "turbo")}
+    else:
+        below, a, b, turbo = _SHAPE[preset]
+        want = {"temp": top["temp"] and top["temp"] - below, "pl1": top["pl1"] and round(top["pl1"] * a),
+                "pl2": top["pl2"] and round(top["pl2"] * b), "turbo": turbo}
+
+    def clamp(v, lo, hi):
+        return None if hi is None else max(min(lo, hi), min(int(v), hi))
+    out = {"temp": clamp(want["temp"], MIN_TEMP, top["temp"]), "pl1": clamp(want["pl1"], MIN_WATTS, top["pl1"])}
+    out["pl2"] = clamp(want["pl2"], out["pl1"] or MIN_WATTS, top["pl2"])
+    out["turbo"] = None if top["turbo"] is None else bool(want["turbo"]) and top["turbo"]
+    return out
+
+
+def _put(path, value, errors: list[str]) -> None:
+    if sysfs.read_int(path) == value:
+        return
+    try:
+        sysfs.write(path, value)
+    except OSError as e:
+        errors.append(f"{path}: {e.strerror or e}")
+
+
+def current_source() -> str:
+    return "battery" if automation.on_ac() is False else "ac"
+
+
+def _cpu_temp() -> float | None:
+    for h in sysfs.glob("/sys/class/hwmon/hwmon*"):
+        if sysfs.read(h / "name") == "coretemp":
+            v = sysfs.read_int(h / "temp1_input")
+            return None if v is None else v / 1000
+    return None
+
+
+def hold_temperature() -> None:
+    """Some Surfaces accept the throttle temperature and then ignore it, so enforce it here: over the limit, lower
+    the CPU's top speed a step; comfortably under, give it back. Called every couple of seconds. On Default it only
+    undoes its own cap."""
+    now = sysfs.read_int(MAX_PERF)
+    if now is None:
+        return
+    s = load()
+    ours = s.get("perf_cap")
+    setting = s[current_source()]
+    if setting.get("preset") == "default":
+        if ours:
+            sysfs.write(MAX_PERF, 100)
+            s["perf_cap"] = None
+            save(s)
+        return
+    temp = _cpu_temp()
+    if temp is None or not supported():
+        return
+    limit = resolve(setting, ranges(factory(s)))["temp"]
+    if limit is None:
+        return
+    new = now
+    if temp > limit:
+        new = max(MIN_PERF, now - (10 if temp > limit + 5 else 4))
+    elif temp < limit - 4 and ours:
+        new = min(100, now + 3)
+    if new != now:
+        sysfs.write(MAX_PERF, new)
+        s = load()
+        s["perf_cap"] = new if new < 100 else None
+        save(s)
+
+
+def apply(source: str | None = None) -> list[str]:
+    """Write the setting for the current power source. Returns what couldn't be written. Does nothing at all while
+    both sources are on Default and nothing was changed this boot."""
+    if not supported():
+        return []
+    s = load()
+    wanted = s[source or current_source()]
+    if all(s[k].get("preset") == "default" for k in SOURCES) and not (s["changed"] and s["boot"] == _boot_id()):
+        return []
+    fac = factory(s)
+    top = ranges(fac)
+    v = resolve(wanted, top)
+    errors: list[str] = []
+    if wanted.get("preset") == "default":
+        for f, value in fac["files"].items():
+            _put(f, value, errors)
+        if fac["offset"] is not None:
+            _put(_tcc(), fac["offset"], errors)
+        if fac["no_turbo"] is not None:
+            _put(NO_TURBO, fac["no_turbo"], errors)
+    else:
+        if v["temp"] is not None:
+            _put(_tcc(), _tjmax() - v["temp"], errors)
+        for kind, files in _limits().items():
+            for f in files:
+                if v[kind] is not None and fac["files"].get(f):
+                    _put(f, min(v[kind] * 1_000_000, fac["files"][f]), errors)
+        if v["turbo"] is not None:
+            _put(NO_TURBO, 0 if v["turbo"] else 1, errors)
+    if not s["changed"]:
+        s["changed"] = True
+        save(s)
+    return errors
+
+
+def configure(source: str, setting: dict) -> None:
+    if source not in SOURCES or setting.get("preset") not in PRESETS:
+        raise ValueError("Unknown power source or preset")
+    if not supported():
+        raise RuntimeError("This device doesn't let Linux change its thermal limits")
+    s = load()
+    factory(s)                      # record the firmware's values before the first write
+    s[source] = {k: setting[k] for k in ("preset", "temp", "pl1", "pl2", "turbo") if k in setting}
+    s["changed"] = True
+    save(s)
+    errors = apply()
+    if errors:
+        raise RuntimeError("Some limits couldn't be changed: " + "; ".join(errors))
+
+
+def state() -> dict:
+    if not supported():
+        return {"supported": False}
+    s = load()
+    fac = s["factory"] if s["factory"] and s["boot"] == _boot_id() else _read_hardware()
+    top = ranges(fac)
+    return {"supported": True, "factory": top, "source": current_source(), "presets": PRESETS,
+            "settings": {k: s[k] for k in SOURCES},
+            "values": {k: resolve(s[k], top) for k in SOURCES},
+            "now": ranges(_read_hardware())}

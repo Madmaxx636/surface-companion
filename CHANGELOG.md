@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.0
+
+Thermal limits, and a fix for waking from sleep.
+
+- **Thermal limits** (Performance page, Intel models): Default, Balanced, Cool and Quiet presets, or your own throttle
+  temperature, sustained and burst power and turbo, set separately for plugged in and battery. It can only lower the
+  firmware's limits, and the service puts your choice back if something else changes it. Because some models ignore
+  the temperature setting, the service also lowers the CPU's top speed while it is over your limit.
+- Fixed in 0.8.0: after waking from sleep the service failed before restoring your saved settings or checking for
+  updates.
+
 ## 0.8.0
 
 Automatic updates and a high-temperature warning.

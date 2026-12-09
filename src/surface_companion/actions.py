@@ -18,6 +18,7 @@ from . import automation, device, fixes, stress, sysfs, systemtest
 from .fixes import auto as autofix, virtualcam
 from .fixes.base import Ctx
 from . import updates
+from .hw import throttle
 from .hw import battery, book, camera, clocks, display, pen, perf, sensors, sleep, thermal
 from .pkg import community, distro as dist, media, nvidia, planner
 
@@ -454,6 +455,8 @@ def build(settings: Settings) -> dict[str, Action]:
         "list_usb_drives": Action(POLKIT_READ, list_usb_drives),
         "write_installer": Action(POLKIT_ADMIN, write_installer, job=True),
         "get_autofix": Action(POLKIT_READ, get_autofix),
+        "get_throttle": Action(POLKIT_READ, lambda a: throttle.state()),
+        "set_throttle": Action(POLKIT_CONTROL, lambda a: throttle.configure(a["source"], a["setting"])),
         "get_updates": Action(POLKIT_READ, lambda a: {**updates.load(), "have_fwupd": sysfs.have("fwupdmgr")}),
         # no password: it only starts the run an administrator already switched on
         "check_updates_on_login": Action(POLKIT_READ, lambda a: start_updates({})),

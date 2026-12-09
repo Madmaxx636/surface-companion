@@ -15,6 +15,7 @@ from ..pkg import community, distro as dist, usbkit
 from .dialogs import JobDialog, confirm, confirm_risk, notify
 from . import prefs
 from .. import handson as hands, updates
+from ..hw import throttle
 from .widgets import (Banner, Card, ChoiceGroup, Pill, Row, SliderRow, Sparkline, Toggle, button, label, separator)
 
 
@@ -478,6 +479,33 @@ class PerformancePage(Page):
         self.auto_card.hide()
         self.body.addWidget(self.auto_card)
         self.body.addWidget(self.unavailable)
+        self.limits_card = Card("Thermal limits")
+        self.limits_card.add(label("Run cooler and quieter by lowering the CPU's limits. Nothing here can go above "
+                                   "what the firmware set.", "muted"))
+        self.lim_source = QComboBox()
+        self.lim_source.addItem("Plugged in", "ac")
+        self.lim_source.addItem("On battery", "battery")
+        self.lim_source.activated.connect(lambda _i: self._show_limits())
+        self.limits_card.add(Row("Settings for", "", self.lim_source))
+        self.lim_preset = QComboBox()
+        for key, name in throttle.PRESETS.items():
+            self.lim_preset.addItem(name, key)
+        self.lim_preset.activated.connect(self._preset_chosen)
+        self.limits_card.add(Row("Preset", "", self.lim_preset))
+        self.lim_sliders = {}
+        for key, title, lo, suffix in (("temp", "Throttle at", 60, " °C"), ("pl1", "Sustained power", 5, " W"),
+                                       ("pl2", "Burst power", 5, " W")):
+            sl = self.lim_sliders[key] = SliderRow(lo, 100, suffix)
+            sl.committed.connect(lambda _v: self._custom_changed())
+            self.limits_card.add(Row(title, "", sl))
+        self.lim_turbo = Toggle()
+        self.lim_turbo.clicked.connect(lambda _on: self._custom_changed())
+        self.limits_card.add(Row("Turbo boost", "", self.lim_turbo))
+        self.lim_now = label("", "muted")
+        self.limits_card.add(self.lim_now)
+        self.limits_card.hide()
+        self.body.addWidget(self.limits_card)
+        self._limits = None
         self.simple_temp = self.simple(Card("Temperature"))
         self.simple_temp_text = label("")
         self.simple_temp.add(self.simple_temp_text)
@@ -504,6 +532,59 @@ class PerformancePage(Page):
             self.act("set_auto_profile", {"battery": batt, "ac": ac})
         else:
             self.act("set_profile", {"profile": cid})
+
+    def load_limits(self):
+        self.b.call("get_throttle", ok=self._got_limits, err=lambda m: None)
+
+    def _got_limits(self, s: dict):
+        first = self._limits is None
+        self._limits = s
+        self.limits_card.setVisible(bool(s.get("supported")))
+        if not s.get("supported"):
+            return
+        if first:
+            self.lim_source.setCurrentIndex(max(0, self.lim_source.findData(s["source"])))
+        self._show_limits()
+
+    def _show_limits(self):
+        s = self._limits
+        if not s or not s.get("supported"):
+            return
+        src = self.lim_source.currentData()
+        top, v = s["factory"], s["values"][src]
+        self.lim_preset.setCurrentIndex(max(0, self.lim_preset.findData(s["settings"][src]["preset"])))
+        for key, sl in self.lim_sliders.items():
+            sl.setEnabled(top[key] is not None)
+            if top[key] is not None:
+                sl.slider.blockSignals(True)        # a new range can move the handle: that isn't a choice
+                sl.slider.setRange(min(60 if key == "temp" else 5, top[key]), top[key])
+                sl.slider.blockSignals(False)
+                sl.set_value(v[key])
+        self.lim_turbo.setEnabled(bool(top["turbo"]))
+        self.lim_turbo.setChecked(bool(v["turbo"]))
+        now = s["now"]
+        parts = [f"throttles at {now['temp']} °C" if now["temp"] else "",
+                 f"{now['pl1']} W sustained" if now["pl1"] else "", f"{now['pl2']} W burst" if now["pl2"] else ""]
+        self.lim_now.setText("In effect now: " + ", ".join(p for p in parts if p) + ".")
+
+    def _set_limits(self, setting: dict):
+        self.b.call("set_throttle", {"source": self.lim_source.currentData(), "setting": setting},
+                    ok=lambda _: self.load_limits(), err=lambda m: (self.win.toast(m), self.load_limits()))
+
+    def _preset_chosen(self, _i):
+        key = self.lim_preset.currentData()
+        if key == "custom":
+            self._custom_changed()
+        else:
+            self._set_limits({"preset": key})
+
+    def _custom_changed(self):
+        setting = {"preset": "custom", "turbo": self.lim_turbo.isChecked()}
+        setting.update({k: sl.slider.value() for k, sl in self.lim_sliders.items() if sl.isEnabled()})
+        self._set_limits(setting)
+
+    def on_show(self):
+        self.load_limits()
 
     def _auto_changed(self):
         self.act("set_auto_profile", {"battery": self.auto_batt.currentData(), "ac": self.auto_ac.currentData()})
