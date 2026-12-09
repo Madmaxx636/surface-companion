@@ -21,7 +21,8 @@ import gi
 gi.require_version("Gio", "2.0")
 from gi.repository import Gio, GLib  # noqa: E402
 
-from .. import __version__, actions  # noqa: E402
+from .. import __version__, actions, sysfs  # noqa: E402
+from ..hw import throttle  # noqa: E402
 
 NAME = "org.surfacecompanion.Daemon"
 PATH = "/org/surfacecompanion/Daemon"
@@ -114,7 +115,22 @@ class Daemon:
         finally:
             self.job_lock.release()
 
+    def _hold_thermal_limits(self):
+        """Every 10 seconds: thermald, firmware or a resume may have put other limits back, or the charger moved."""
+        self._ticks = getattr(self, "_ticks", 0) + 1
+        if self._ticks % 2 == 0:
+            try:
+                throttle.hold_temperature()
+            except Exception as e:  # noqa: BLE001 - never take the service down
+                sys.stderr.write(f"temperature hold: {e}\n")
+        if self._ticks % 10 == 1:
+            try:
+                throttle.apply()
+            except Exception as e:  # noqa: BLE001 - never take the service down
+                sys.stderr.write(f"thermal limits: {e}\n")
+
     def _tick(self):
+        self._hold_thermal_limits()
         self.settings.tick_all()          # automatic profile and keyboard backlight timeout; no-ops unless enabled
         return True
 
