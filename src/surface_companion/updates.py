@@ -1,10 +1,10 @@
-"""Unattended updates: Surface Companion itself, system packages (linux-surface included), Flatpak apps and firmware.
+"""Unattended updates for Surface parts only: Surface Companion itself and the packages from the linux-surface
+repository that are installed (kernel, iptsd, libwacom-surface, the Secure Boot key, surface-dtx-daemon, ...).
+Nothing else on the system is upgraded; other packages are left to the system's own updater.
 
 Run by surface-companion-update.service (as root, its own unit so that updating the app doesn't kill the run):
 a few minutes after start-up, every 12 hours, after waking and at login. It does nothing until an administrator turns
-it on. It never removes packages on Debian-family systems, skips when the battery is low or the connection is metered,
-and only flashes firmware on mains power. Software centres such as Discover see the result because the package lists
-and PackageKit are refreshed.
+it on, and skips when the battery is low or the connection is metered.
 """
 from __future__ import annotations
 
@@ -18,10 +18,10 @@ from typing import Callable
 
 from . import __version__, automation, sysfs
 from .hw import battery
-from .pkg import distro as dist, usbkit
+from .pkg import catalog, distro as dist, usbkit
 
 Log = Callable[[str], None]
-PARTS = ("app", "system", "flatpak", "firmware")
+PARTS = ("app", "surface")
 THROTTLE = 3600                      # login and wake can come in bursts
 MIN_BATTERY, LONG = 30, 3 * 3600
 CACHE = Path("/var/cache/surface-companion")
@@ -34,9 +34,14 @@ def state_path() -> Path:
 def load() -> dict:
     s = {"enabled": False, "parts": {p: True for p in PARTS}, "last_run": 0, "force": False, "result": None}
     try:
-        s.update(json.loads(state_path().read_text()))
+        saved = json.loads(state_path().read_text())
     except (OSError, ValueError):
-        pass
+        saved = {}
+    parts = saved.pop("parts", {})
+    s.update(saved)
+    if "surface" not in parts and "system" in parts:      # before 0.9.1 this was "every system package"
+        parts["surface"] = parts["system"]
+    s["parts"].update({k: bool(v) for k, v in parts.items() if k in PARTS})
     return s
 
 
@@ -98,56 +103,78 @@ def _run(argv: list[str], log: Log, ok=(0,), timeout: float = LONG):
     return r
 
 
-def update_system(family: str, log: Log, warnings: list[str] | None = None) -> int:
+def _repo_index_names() -> set[str]:
+    """Every package the linux-surface Debian repository offers, from apt's downloaded index."""
+    names: set[str] = set()
+    for f in sysfs.glob("/var/lib/apt/lists/*surfacelinux*_Packages"):
+        names.update(line[9:].strip() for line in (sysfs.read(f, "") or "").splitlines() if line.startswith("Package: "))
+    return names
+
+
+def _installed_debian() -> set[str]:
+    r = sysfs.run(["dpkg-query", "-W", "-f=${Status} ${Package}\n"], timeout=60)
+    return {line.split()[-1] for line in r.stdout.splitlines() if line.startswith("install ok installed ")}
+
+
+def surface_packages(family: str) -> list[str]:
+    """The installed packages that come from the linux-surface repository."""
     if family == "debian":
-        # One broken source (a PPA with nothing for this release) makes this exit 100 although the others were
-        # refreshed. Carry on and say which one, instead of never updating anything.
-        refreshed = _run(["apt-get", "update"], log, ok=(0, 100))
+        offered = _repo_index_names()
+        if offered:
+            return sorted(offered & _installed_debian())
+    d = dist.Distro(id="", family=family, name="", version="")
+    names = [n for c in catalog.COMPONENTS if c.needs_repo for n in c.packages.get(family, [])]
+    return [n for n in dict.fromkeys(names) if dist.installed_version(d, n)]
+
+
+def _surface_source() -> str | None:
+    for f in sysfs.glob("/etc/apt/sources.list.d/*.list") + sysfs.glob("/etc/apt/sources.list.d/*.sources"):
+        if "surfacelinux" in (sysfs.read(f, "") or ""):
+            return str(f)
+    return None
+
+
+def update_surface(family: str, log: Log, warnings: list[str] | None = None) -> int:
+    """Upgrade only the installed linux-surface packages (and whatever they strictly need). Returns how many."""
+    pkgs = surface_packages(family)
+    if not pkgs:
+        log("No linux-surface packages are installed.")
+        return 0
+    if family == "debian":
+        src = _surface_source()
+        refresh = ["apt-get", "update"]
+        if src:      # refresh the linux-surface list only; the rest of the system is not this app's business
+            refresh += ["-o", f"Dir::Etc::sourcelist={src}", "-o", "Dir::Etc::sourceparts=-",
+                        "-o", "APT::Get::List-Cleanup=0"]
+        refreshed = _run(refresh, log, ok=(0, 100))
         if refreshed.returncode:
-            bad = [line[2:].strip() for line in refreshed.stderr.splitlines() if line.startswith("E:")]
-            for line in bad or ["a software source could not be refreshed"]:
+            for line in [x[2:].strip() for x in refreshed.stderr.splitlines() if x.startswith("E:")] or \
+                    ["a software source could not be refreshed"]:
                 log(f"warning: {line}")
                 if warnings is not None:
                     warnings.append(line)
         keep = ["-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"]
-        plan = _run(["apt-get", "-s", "--with-new-pkgs", "upgrade"], log).stdout
+        plan = _run(["apt-get", "-s", "install", "--only-upgrade", *pkgs], log).stdout
         n = sum(1 for line in plan.splitlines() if line.startswith("Inst "))
-        if n:                                              # "upgrade" never removes a package
-            _run(["apt-get", "-y", *keep, "--with-new-pkgs", "upgrade"], log)
+        if any(line.startswith("Remv ") for line in plan.splitlines()):
+            raise RuntimeError("updating the Surface packages would remove other packages; update them by hand")
+        if n:
+            _run(["apt-get", "-y", *keep, "install", "--only-upgrade", *pkgs], log)
     elif family == "fedora":
-        listed = _run(["dnf", "-q", "check-update", "--refresh"], log, ok=(0, 100))
+        listed = _run(["dnf", "-q", "check-update", "--refresh", *pkgs], log, ok=(0, 100))
         n = sum(1 for line in listed.stdout.splitlines() if len(line.split()) == 3) if listed.returncode == 100 else 0
         if n:
-            _run(["dnf", "-y", "upgrade"], log)
+            _run(["dnf", "-y", "upgrade", *pkgs], log)
     elif family == "arch":
-        _run(["pacman", "-Sy"], log)
-        n = len(_run(["pacman", "-Qu"], log, ok=(0, 1)).stdout.split("\n")) - 1
-        if n > 0:                                          # always a full upgrade: Arch doesn't support partial ones
-            _run(["pacman", "-Su", "--noconfirm"], log)
+        note = ("On Arch, update the Surface packages with the rest of the system (pacman -Syu); "
+                "updating them on their own would be a partial upgrade, which Arch doesn't support.")
+        log(note)
+        if warnings is not None:
+            warnings.append(note)
+        return 0
     else:
-        raise RuntimeError("Automatic package updates aren't supported on this distribution.")
-    if sysfs.have("pkcon"):                                # so Discover / GNOME Software show the new state
-        sysfs.run(["pkcon", "refresh", "force"], timeout=600)
-    return max(n, 0)
-
-
-def update_flatpak(log: Log) -> int:
-    if not sysfs.have("flatpak"):
-        return 0
-    listed = _run(["flatpak", "remote-ls", "--system", "--updates", "--columns=ref"], log).stdout.split()
-    if listed:
-        _run(["flatpak", "update", "--system", "-y", "--noninteractive"], log)
-    return len(listed)
-
-
-def update_firmware(log: Log) -> int:
-    if not sysfs.have("fwupdmgr") or automation.on_ac() is False:
-        return 0
-    _run(["fwupdmgr", "refresh", "--force"], log, ok=(0, 2))
-    if _run(["fwupdmgr", "get-updates"], log, ok=(0, 2)).returncode == 2:
-        return 0
-    _run(["fwupdmgr", "update", "-y", "--no-reboot-check"], log, ok=(0, 2))
-    return 1
+        raise RuntimeError("Automatic updates aren't supported on this distribution.")
+    return n
 
 
 def _version(text: str) -> tuple:
@@ -183,10 +210,9 @@ def run(log: Log, family: str | None = None, now: Callable[[], float] = time.tim
         log(f"Not updating now: {why}.")
         return None
     family = family or dist.detect().family
-    updated, errors = {"system": 0, "flatpak": 0, "firmware": 0, "app": None}, []
+    updated, errors = {"surface": 0, "app": None}, []
     warnings: list[str] = []
-    steps = {"system": lambda: update_system(family, log, warnings), "flatpak": lambda: update_flatpak(log),
-             "firmware": lambda: update_firmware(log), "app": lambda: update_app(family, log)}
+    steps = {"surface": lambda: update_surface(family, log, warnings), "app": lambda: update_app(family, log)}
     for part, step in steps.items():          # the app last: installing it restarts the background service
         if not s["parts"].get(part):
             continue
@@ -206,17 +232,13 @@ def describe(result: dict) -> tuple[str, str] | None:
     """Notification title and text, or None when there is nothing worth interrupting for."""
     u = result.get("updated") or {}
     done = []
-    if u.get("system"):
-        done.append(f"{u['system']} package{'s' if u['system'] != 1 else ''}")
-    if u.get("flatpak"):
-        done.append(f"{u['flatpak']} Flatpak app{'s' if u['flatpak'] != 1 else ''}")
-    if u.get("firmware"):
-        done.append("firmware")
+    if u.get("surface"):
+        done.append(f"{u['surface']} Surface package{'s' if u['surface'] != 1 else ''}")
     if u.get("app"):
         done.append(f"Surface Companion {u['app']}")
     if done:
         text = "Updated " + ", ".join(done) + "."
-        if result.get("restart") or u.get("firmware"):
+        if result.get("restart"):
             text += " Restart soon to finish."
         if result.get("errors"):
             text += " Some updates failed."
