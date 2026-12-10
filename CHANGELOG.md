@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.1
+
+Automatic updates now touch Surface parts only.
+
+- **Automatic updates** update only Surface Companion and the linux-surface packages you have installed (kernel,
+  iptsd, libwacom-surface, the Secure Boot key, surface-dtx-daemon and so on). They no longer upgrade other system
+  packages, Flatpak apps or firmware; leave those to your system's updater. Your existing choice for "System packages"
+  carries over to the new "linux-surface packages" switch. On Arch nothing is upgraded on its own, because updating
+  some packages without the rest is a partial upgrade.
+
 ## 0.9.0
 
 Thermal limits, and a fix for waking from sleep.

@@ -1570,20 +1570,16 @@ class SoftwarePage(Page):
         au = Card("Automatic updates")
         self.au_on = Toggle()
         self.au_on.clicked.connect(lambda on: self.act("set_updates", {"enabled": on}, ok=lambda _: self.load_updates()))
-        au.add(Row("Install updates by itself", "In the background, without a password: after start-up, at login, after "
+        au.add(Row("Install updates by itself", "Only Surface parts, in the background and without a password: after start-up, at login, after "
                    "waking and every 12 hours. You get a notification, and it never restarts for you.", self.au_on))
         self.au_parts = {}
         for key, title, desc in (("app", "Surface Companion", "New releases from GitHub, checksum checked."),
-                                 ("system", "System packages", "Includes the linux-surface kernel and drivers."),
-                                 ("flatpak", "Flatpak apps", ""),
-                                 ("firmware", "Firmware", "Only on mains power.")):
+                                 ("surface", "linux-surface packages",
+                                  "The Surface kernel and drivers you have installed. Nothing else on your system.")):
             t = self.au_parts[key] = Toggle()
             t.clicked.connect(lambda on, k=key: self.act("set_updates", {"parts": {k: on}},
                                                          ok=lambda _: self.load_updates()))
-            row = Row(title, desc, t)
-            au.add(row)
-            if key == "firmware":
-                self.au_firmware = row
+            au.add(Row(title, desc, t))
         self.au_last = label("", "muted")
         au.add(self.au_last)
         au.add(button("Update now", on_click=lambda: self.act("run_updates_now", ok=lambda _: self.win.toast(
@@ -1725,8 +1721,6 @@ class SoftwarePage(Page):
         for k, t in self.au_parts.items():
             t.setChecked(s["parts"].get(k, False))
             t.setEnabled(s["enabled"])
-        self.au_firmware.set_desc("Only on mains power." if s.get("have_fwupd", True) else
-                                  "fwupd isn't installed, so firmware is skipped. Install the fwupd package.")
         r = s.get("result")
         if not r:
             self.au_last.setText("Not run yet.")
