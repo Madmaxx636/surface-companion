@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Install drive with Surface support** (Kubuntu 26.04): under Software & Updates, choose a Kubuntu image and add
+  Surface setup to it, then write it to a USB stick. The Surface kernel, iptsd, the Secure Boot key and this app are on
+  the stick. After installing Kubuntu, a popup at first login installs them offline with one password and lets you
+  keep Secure Boot or turn it off. Needs xorriso and squashfs-tools to build.
+
 ## 0.9.1
 
 Automatic updates now touch Surface parts only.

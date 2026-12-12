@@ -107,7 +107,7 @@ Maintainer: $maint
 Installed-Size: $size
 Depends: python3 (>= 3.10), python3-gi, gir1.2-glib-2.0, python3-pyqt6, dbus, polkitd | policykit-1, systemd
 Recommends: thermald
-Suggests: iptsd, libcamera-tools
+Suggests: iptsd, libcamera-tools, xorriso, squashfs-tools
 Description: Control and fix Microsoft Surface hardware on Linux
  One window for brightness, keyboard backlight, performance profile, sleep
  and wake, battery, temperatures and fans, touch and pen, cameras and the
