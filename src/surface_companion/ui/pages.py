@@ -1592,6 +1592,15 @@ class SoftwarePage(Page):
                    self.temp_alert))
         self.body.addWidget(au)
 
+        pw = Card("Password")
+        self.pw_off = Toggle()
+        self.pw_off.clicked.connect(lambda on: self.act("set_password_prompts", {"ask": not on},
+                                                        ok=lambda _: self.load_password()))
+        pw.add(Row("Don't ask for my password", "Turning this on asks once, then this app never asks you again. Any "
+                   "program running under your account could then make the same system changes without asking.",
+                   self.pw_off))
+        self.body.addWidget(pw)
+
         self.prep = self.adv(Card("Prepare another Surface"))
         self.prep.add(label("Makes a folder to put on a USB stick next to your distribution's installer. After you install "
                             "your distribution on the other Surface, run its script to add the Surface kernel and drivers "
@@ -1741,6 +1750,9 @@ class SoftwarePage(Page):
                           "sha256": self.usb_sha.text().strip().lower()},
                          lambda ok_, msg: self.refresh_usb())
 
+    def load_password(self):
+        self.b.call("get_password_prompts", ok=lambda r: self.pw_off.setChecked(not r["ask"]), err=lambda m: None)
+
     def load_updates(self):
         self.b.call("get_updates", ok=self.show_updates, err=lambda m: None)
 
@@ -1759,6 +1771,7 @@ class SoftwarePage(Page):
                              + "".join(f"\nSkipped a software source: {w}" for w in r.get("warnings", [])))
 
     def on_show(self):
+        self.load_password()
         self.load_updates()
         self.b.call("get_software", ok=self.render, err=self.win.toast)
         if self.win.advanced:

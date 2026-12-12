@@ -17,7 +17,7 @@ from typing import Callable
 from . import automation, device, fixes, stress, sysfs, systemtest
 from .fixes import auto as autofix, virtualcam
 from .fixes.base import Ctx
-from . import updates
+from . import passwordless, updates
 from .hw import throttle
 from .hw import battery, book, camera, clocks, display, pen, perf, sensors, sleep, thermal
 from .pkg import community, distro as dist, media, nvidia, planner
@@ -304,6 +304,12 @@ def build(settings: Settings) -> dict[str, Action]:
         except media.MediaError as e:
             raise RuntimeError(str(e)) from e
 
+    def get_password_prompts(a):
+        return {"ask": passwordless.asks(a["_uid"])}          # "_uid" is set by the daemon, never taken from the caller
+
+    def set_password_prompts(a):
+        passwordless.set_asks(a["_uid"], bool(a["ask"]))
+
     def get_autofix(a):
         return autofix.summary(autofix.system_state_path())
 
@@ -454,6 +460,8 @@ def build(settings: Settings) -> dict[str, Action]:
         # privileged jobs
         "list_usb_drives": Action(POLKIT_READ, list_usb_drives),
         "write_installer": Action(POLKIT_ADMIN, write_installer, job=True),
+        "get_password_prompts": Action(POLKIT_READ, get_password_prompts),
+        "set_password_prompts": Action(POLKIT_ADMIN, set_password_prompts),
         "get_autofix": Action(POLKIT_READ, get_autofix),
         "get_throttle": Action(POLKIT_READ, lambda a: throttle.state()),
         "set_throttle": Action(POLKIT_CONTROL, lambda a: throttle.configure(a["source"], a["setting"])),

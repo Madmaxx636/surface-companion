@@ -81,6 +81,10 @@ for f in "$here"/debs/*.deb; do
     set -- "$@" "$f"
 done
 apt-get -o DPkg::Lock::Timeout=900 install -y --no-install-recommends "$@"
+# The one password was this run: don't ask that person again for changes made in the app.
+if [ -n "$PKEXEC_UID" ]; then
+    PYTHONPATH=/usr/lib/surface-companion python3 -m surface_companion.passwordless "$PKEXEC_UID"
+fi
 rm -f /etc/xdg/autostart/surface-setup.desktop
 '''
 
@@ -88,7 +92,7 @@ POPUP_SH = r'''#!/bin/sh
 # First login: offer to install the Surface kernel and app. One password prompt (pkexec), then nothing more.
 here=/opt/surface-setup
 title="Set up Surface"
-kdialog --title "$title" --yesno "Install the Surface kernel, touch support and Surface Companion now?\n\nEverything is already on this computer; you'll be asked for your password once." || exit 0
+kdialog --title "$title" --yesno "Install the Surface kernel, touch support and Surface Companion now?\n\nEverything is already on this computer. You'll be asked for your password once, and Surface Companion won't ask again (you can change that in the app)." || exit 0
 mode=keep
 if mokutil --sb-state 2>/dev/null | grep -qi "enabled"; then
     mode=$(kdialog --title "$title" --menu "Secure Boot is on. Choose how to handle it:" \

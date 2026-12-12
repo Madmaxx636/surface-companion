@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.10.0
 
+- **One password, no more prompts:** a new switch under Software & Updates stops the app asking for your password
+  before system changes. It asks once to turn on, and the first-login setup from the install drive turns it on for
+  you. While it is on, any program running under your account can make those changes without asking.
 - **Install drive with Surface support** (Kubuntu 26.04): under Software & Updates, choose a Kubuntu image and add
   Surface setup to it, then write it to a USB stick. The Surface kernel, iptsd, the Secure Boot key and this app are on
   the stick. After installing Kubuntu, a popup at first login installs them offline with one password and lets you
