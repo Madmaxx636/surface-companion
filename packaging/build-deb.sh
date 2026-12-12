@@ -154,6 +154,7 @@ set -e
 case "$1" in
     remove|purge)
         rm -rf /usr/lib/surface-companion          # byte-code written by postinst
+        rm -f /etc/polkit-1/rules.d/49-surface-companion.rules
         [ -d /run/systemd/system ] && systemctl daemon-reload 2>/dev/null || true
         ;;
 esac

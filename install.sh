@@ -26,6 +26,7 @@ if [[ $mode == uninstall ]]; then
   systemctl disable --now surface-companion.service 2>/dev/null || true
   systemctl disable --now surface-companion-update.timer 2>/dev/null || true
   rm -f /usr/lib/systemd/system/surface-companion-update.service /usr/lib/systemd/system/surface-companion-update.timer
+  rm -f /etc/polkit-1/rules.d/49-surface-companion.rules
   rm -rf "$LIB"
   rm -rf /usr/share/plasma/plasmoids/org.surfacecompanion.widget
   rm -f /usr/bin/surface-companion /usr/bin/surface-companiond /usr/bin/surface-companion-ctl \

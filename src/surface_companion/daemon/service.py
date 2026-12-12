@@ -69,6 +69,11 @@ class Daemon:
             Gio.DBusCallFlags.NONE, 120_000, None)
         return bool(res.unpack()[0][0])
 
+    def caller_uid(self, sender: str) -> int:
+        return self.conn.call_sync(
+            "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetConnectionUnixUser",
+            GLib.Variant("(s)", (sender,)), None, Gio.DBusCallFlags.NONE, 10_000, None).unpack()[0]
+
     # -- dispatch
     def on_call(self, conn, sender, path, iface, method, params, invocation):
         if method != "Call":
@@ -83,6 +88,8 @@ class Daemon:
             if act is None:
                 raise ValueError(f"Unknown action: {name}")
             args = json.loads(raw) if raw else {}
+            if name.endswith("_password_prompts"):
+                args["_uid"] = self.caller_uid(sender)       # overrides anything the caller sent
             if not self.authorised(sender, act.polkit):
                 invocation.return_dbus_error("org.surfacecompanion.Error.NotAuthorized", "Not authorised")
                 return
