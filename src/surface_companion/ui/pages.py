@@ -11,7 +11,7 @@ from PyQt6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFrame, QGridLay
 from .. import fixes as fixes_mod
 from ..fixes.base import Ctx
 from ..device import Device
-from ..pkg import community, distro as dist, usbkit
+from ..pkg import community, distro as dist, installmedia, usbkit
 from .dialogs import JobDialog, confirm, confirm_risk, notify
 from . import prefs
 from .. import handson as hands, updates
@@ -1623,6 +1623,12 @@ class SoftwarePage(Page):
         r.addWidget(self.usb_pick)
         r.addWidget(self.usb_iso_label, 1)
         self.usb.add_layout(r)
+        self.usb_add = button("Add Surface setup to this Kubuntu image", on_click=self.build_media)
+        self.usb_add.setEnabled(False)
+        self.usb.add(self.usb_add)
+        self.usb.add(label("Makes a new copy of a Kubuntu 26.04 image with the Surface kernel and this app on it. After "
+                           "installing, a popup at first login sets them up with one password. Needs an internet "
+                           "connection, about 6 GB free and a few minutes.", "muted"))
         self.usb_sha = QLineEdit()
         self.usb_sha.setPlaceholderText("SHA-256 from the download page (optional)")
         self.usb.add(self.usb_sha)
@@ -1671,8 +1677,30 @@ class SoftwarePage(Page):
         if not path:
             return
         self.usb_iso = path
+        self.usb_add.setEnabled(True)
         self.usb_iso_label.setText(Path(path).name)
         self._usb_ready()
+
+    def build_media(self):
+        source = Path(self.usb_iso)
+        target = source.with_name(source.stem + "-surface.iso")
+        self.usb_add.setEnabled(False)
+        self.usb_write.setEnabled(False)
+        self.usb_iso_label.setText("Building the image. This takes a few minutes…")
+
+        def built(path):
+            self.usb_iso = path
+            self.usb_sha.clear()              # a checksum typed for the original doesn't fit the new image
+            self.usb_iso_label.setText(Path(path).name + " (ready to write)")
+            self._usb_ready()
+
+        def failed(msg):
+            self.usb_iso_label.setText(source.name)
+            self.usb_add.setEnabled(True)
+            self._usb_ready()
+            notify(self, "The image couldn't be built", msg)
+
+        self.b.run_local(lambda: installmedia.build(str(source), str(target), lambda line: None), ok=built, err=failed)
 
     def refresh_usb(self):
         self.b.call("list_usb_drives", ok=self._got_usb, err=self.win.toast)
