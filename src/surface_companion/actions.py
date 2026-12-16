@@ -20,7 +20,7 @@ from .fixes import auto as autofix, virtualcam
 from .fixes.base import Ctx, run_fix
 from . import passwordless, updates
 from .hw import throttle
-from .hw import battery, book, camera, clocks, display, gpu, pen, perf, sensors, sleep, thermal
+from .hw import battery, book, camera, clocks, cores, display, gpu, pen, perf, sensors, sleep, thermal
 from .pkg import community, distro as dist, media, nvidia, planner
 
 POLKIT_READ = ""                                   # no authorisation needed
@@ -88,7 +88,8 @@ class Settings:
             self.auto.tick()
         steps = [("profile", _profile_now, perf.set_profile), ("mem_sleep", _mem_sleep_now, sleep.set_mem_sleep),
                  ("charge_limit", _charge_limit_now, battery.set_charge_limit),
-                 ("dgpu_always_on", _dgpu_now, book.set_dgpu_power), ("gpu_offset", _offset_now, gpu.set_offset)]
+                 ("dgpu_always_on", _dgpu_now, book.set_dgpu_power), ("gpu_offset", _offset_now, gpu.set_offset),
+                 ("cpu_cores", _cores_now, lambda want: cores.set_cores(*want))]
         for key, now, apply in steps:
             if key not in self.data:
                 continue
@@ -134,6 +135,11 @@ def _charge_limit_now(want):
 
 def _dgpu_now(want):
     return book.dgpu_always_on()
+
+
+def _cores_now(want):
+    st = cores.state()
+    return [st["on"], st["smt"]] if st["supported"] else None
 
 
 def _offset_now(want):
@@ -330,9 +336,23 @@ def build(settings: Settings) -> dict[str, Action]:
         settings.clear("orig_lid_wake")
 
     def get_tuning(a):
-        profile = perf.state()
-        return {"cpu": clocks.cpu(), "rapl": gpu.rapl(), "profile": profile.get("current"), "gpu": gpu.nvidia(),
-                "offset": gpu.offset_state()}
+        out = {"cpu": clocks.cpu(), "rapl": gpu.rapl(), "profile": perf.state().get("current"), "gpu": gpu.nvidia(),
+               "load": cores.load(), "cores": cores.state(),
+               "throttled": sysfs.read_int(f"{cores.CPU}/cpu0/thermal_throttle/package_throttle_count")}
+        if not a.get("light"):                 # recording leaves this out, to disturb the game as little as possible
+            out["offset"] = gpu.offset_state()
+        return out
+
+    def set_cpu_cores(a):
+        count, smt = a.get("cores"), a.get("smt")
+        if not isinstance(count, int) or isinstance(count, bool) or not isinstance(smt, bool):
+            raise ValueError("Expected a number of cores and whether to use two threads per core")
+        cores.set_cores(count, smt)
+        st = cores.state()
+        if count == st["cores"] and (smt or not st["smt_possible"]):
+            settings.clear("cpu_cores")        # everything on is how the machine starts anyway
+        else:
+            settings.set("cpu_cores", [st["on"], st["smt"]])
 
     def set_gpu_offset(a):
         mhz = a.get("offset")
@@ -578,6 +598,7 @@ def build(settings: Settings) -> dict[str, Action]:
         "write_installer": Action(POLKIT_ADMIN, write_installer, job=True),
         "get_tuning": Action(POLKIT_READ, get_tuning),
         "set_gpu_offset": Action(POLKIT_ADMIN, set_gpu_offset),
+        "set_cpu_cores": Action(POLKIT_CONTROL, set_cpu_cores),
         "get_password_prompts": Action(POLKIT_READ, get_password_prompts),
         "set_password_prompts": Action(POLKIT_ADMIN, set_password_prompts),
         "get_autofix": Action(POLKIT_READ, get_autofix),

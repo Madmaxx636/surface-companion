@@ -50,6 +50,10 @@ def main(argv=None) -> int:
         bus.registerObject("/App", "org.surfacecompanion.App", service,
                            QDBusConnection.RegisterOption.ExportAllSlots)
     QTimer.singleShot(15000, win.start_autofix)          # per-user fixes at login, for every account
+    gpu_timer = QTimer(win, interval=60000)
+    gpu_timer.timeout.connect(win.watch_gpu_apps)
+    gpu_timer.start()
+    QTimer.singleShot(5000, win.watch_gpu_apps)
     if not os.environ.get("SC_SKIP_WELCOME"):
         QTimer.singleShot(600, win.maybe_first_run)
     return app.exec()

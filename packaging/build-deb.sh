@@ -46,6 +46,7 @@ f data/org.surfacecompanion.Daemon.conf usr/share/dbus-1/system.d/org.surfacecom
 f data/org.surfacecompanion.Daemon.service usr/share/dbus-1/system-services/org.surfacecompanion.Daemon.service
 f data/surface-companion.service usr/lib/systemd/system/surface-companion.service
 f data/surface-companion-repair.service usr/lib/systemd/system/surface-companion-repair.service
+install -D -m 755 data/surface-companion-gpu "$root/usr/bin/surface-companion-gpu"
 f data/surface-companion-watch.service usr/lib/systemd/system/surface-companion-watch.service
 f data/hooks/apt-80surface-companion etc/apt/apt.conf.d/80surface-companion
 f data/surface-companion.desktop usr/share/applications/surface-companion.desktop

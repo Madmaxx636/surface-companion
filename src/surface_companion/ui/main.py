@@ -84,7 +84,6 @@ class MainWindow(QMainWindow):
             self.nav[key] = b
             self.icon_names[key] = icon
         self.nav["book"].setVisible(False)
-        self.register(self.nav["tuning"], advanced_only=True)
         sl.addStretch(1)
         self.mode_box = QFrame()
         ml = QHBoxLayout(self.mode_box)
@@ -225,6 +224,14 @@ class MainWindow(QMainWindow):
             self.stack.currentWidget().update_state(self.state)
 
     # -- automatic fixes
+    def watch_gpu_apps(self):
+        """Keep newly installed games on the NVIDIA GPU; does nothing on machines without one."""
+        def sync():
+            from .. import gpuapps
+            from ..hw import book
+            return gpuapps.sync() if book.dgpu() else 0
+        self.backend.run_local(sync, ok=lambda _: None, err=lambda m: None)
+
     def start_autofix(self):
         """At login: apply this user's per-user fixes (follows the system-wide switch), then report what the service did."""
         def run_user():
