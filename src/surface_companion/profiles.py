@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from .device import Device
 
 # Fixes that are safe on any Surface, listed or not.
-BASE_FIXES = ("base-packages", "thermald-config", "power-profiles")
+BASE_FIXES = ("base-packages", "power-profiles", "grub-default")
 
 
 @dataclass(frozen=True)

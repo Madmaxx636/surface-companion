@@ -93,6 +93,10 @@ def summarize(data: dict) -> dict:
             "components": sw.get("components", []), "battery": bat, "memory_mb": (st.get("clocks") or {}).get("memory", {}).get("total_mb")}
 
 
+# What every supported Surface gets; a component a model or distribution can't use is skipped by the planner.
+BASE_COMPONENTS = ("kernel", "iptsd", "libwacom", "secureboot", "control", "thermald", "dtx")
+
+
 def setup_items(summary: dict) -> list[dict]:
     """What the wizard offers to do. Unsupported systems are never auto-set-up here: they need the full warning."""
     items = []
@@ -106,12 +110,14 @@ def setup_items(summary: dict) -> list[dict]:
                       "why": "Needed to find and update Surface kernels and drivers.",
                       "action": "setup_repo", "args": {}})
     comps = {c["id"]: c for c in s["components"]}
-    if can and comps.get("kernel", {}).get("installable") and not comps["kernel"].get("installed") and not s["kernel"].get("installed"):
-        ids = [i for i in ("kernel", "iptsd", "libwacom", "secureboot")
-               if comps.get(i, {}).get("installable") and not comps[i].get("installed")]
-        items.append({"id": "install", "title": "Install the linux-surface kernel and touch/pen support",
-                      "why": "Adds drivers for Surface hardware that stock kernels lack.",
-                      "action": "install", "args": {"ids": ids, "accept_unsupported": False}})
+    if can:
+        kernel_there = comps.get("kernel", {}).get("installed") or s["kernel"].get("installed")
+        ids = [i for i in BASE_COMPONENTS if comps.get(i, {}).get("installable") and not comps[i].get("installed")
+               and not (kernel_there and i in ("kernel", "secureboot"))]
+        if ids:
+            items.append({"id": "install", "title": "Install the Surface kernel, touch support and tools",
+                          "why": ", ".join(comps[i].get("title", i) for i in ids) + ".",
+                          "action": "install", "args": {"ids": ids, "accept_unsupported": False}})
     if can and s["updates"]:
         items.append({"id": "update", "title": f"Update {len(s['updates'])} Surface package"
                       + ("s" if len(s["updates"]) != 1 else ""),
@@ -453,6 +459,8 @@ class WelcomeWizard(QDialog):
             self.win.run_job(it["title"], it["action"], it["args"], lambda ok, m, it=it: results.append((it, ok, m)))
             if results and not results[-1][1]:       # a failed step may be needed by the next one
                 break
+        if any(ok for _, ok, _ in results):          # setup has happened: the daily background fixes may start
+            self.b.call("finish_setup", ok=lambda _: None, err=lambda m: None)
         self._fill_done(results)
         self._go(4)
 

@@ -52,7 +52,8 @@ def _boot_id() -> str:
 
 def blank() -> dict:
     return {"enabled": True, "applied": [], "declined": [], "keep": [], "options": {}, "failures": {},
-            "history": [], "restart": [], "restart_boot": ""}
+            "history": [], "restart": [], "restart_boot": "",
+            "await_setup": False}    # a new install: change nothing until someone has been asked
 
 
 def load(path: Path) -> dict:
@@ -115,9 +116,17 @@ def record_manual_revert(path: Path, fid: str) -> None:
     save(path, st)
 
 
+def finish_setup(path: Path) -> None:
+    st = load(path)
+    st["await_setup"] = False
+    save(path, st)
+
+
 def set_enabled(path: Path, on: bool) -> None:
     st = load(path)
     st["enabled"] = bool(on)
+    if on:
+        st["await_setup"] = False
     save(path, st)
 
 
@@ -188,7 +197,7 @@ def run(ctx: Ctx, scope: str, path: Path, log: Log, evaluate=None, get=None, con
     from . import conflict_for as _cf, evaluate as _ev, get as _get
     evaluate, get, conflict_for = evaluate or _ev, get or _get, conflict_for or _cf
     st = load(path)
-    if not (st["enabled"] if enabled is None else enabled):
+    if not (st["enabled"] if enabled is None else enabled) or st["await_setup"]:
         return []
     for k in keep_extra:
         if k not in st["declined"]:

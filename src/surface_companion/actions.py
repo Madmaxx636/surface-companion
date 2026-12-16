@@ -566,6 +566,7 @@ def build(settings: Settings) -> dict[str, Action]:
         "run_updates_now": Action(POLKIT_CONTROL, lambda a: start_updates({"force": True})),
         "set_updates": Action(POLKIT_ADMIN, lambda a: updates.configure(a.get("enabled"), a.get("parts"))),
         "set_autofix": Action(POLKIT_ADMIN, set_autofix),
+        "finish_setup": Action(POLKIT_ADMIN, lambda a: autofix.finish_setup(autofix.system_state_path())),
         "set_fix_keep": Action(POLKIT_ADMIN, set_fix_keep),
         "retry_fix": Action(POLKIT_ADMIN, retry_fix),
         "run_autofix": Action(POLKIT_ADMIN, run_autofix, job=True),

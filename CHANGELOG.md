@@ -5,6 +5,14 @@
 - **No more repeated "reapplying" errors:** a saved setting that is already in place is left alone, and one your
   computer can't take right now is kept for later and mentioned once. If a file on your computer is blocking the
   performance-mode driver, the Performance page names it.
+- **Setup asks first:** you're asked before each step (or choose "Apply all"), can preview it, and everything is
+  written to a log. A new install changes nothing until you've been asked.
+- **Base setup:** the performance profile follows the charger, GRUB starts the Surface kernel by default, a file
+  blocking the performance-mode driver can be undone with one click, and libwacom-surface installs on Ubuntu 26.04
+  again.
+- **Fixed: wrong thermal config.** Surface Laptop 3 and 5 were given the Laptop 1's thermald settings, which slow
+  the CPU from about 50 °C. A config is now offered only for the model it was written for; if you applied it, undo
+  "CPU throttles hard when hot" on the Fixes page.
 
 ## 0.10.0
 

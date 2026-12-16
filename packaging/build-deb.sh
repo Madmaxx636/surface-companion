@@ -125,6 +125,10 @@ cat > "$ctl/postinst" <<'S'
 set -e
 if [ "$1" = configure ]; then
     python3 -m compileall -q /usr/lib/surface-companion >/dev/null 2>&1 || true
+    if [ -z "$2" ] && [ ! -e /var/lib/surface-companion/autofix.json ]; then      # first install, not an upgrade
+        mkdir -p /var/lib/surface-companion
+        echo '{"await_setup": true}' > /var/lib/surface-companion/autofix.json
+    fi
     gtk-update-icon-cache -q /usr/share/icons/hicolor 2>/dev/null || true
     update-desktop-database -q /usr/share/applications 2>/dev/null || true
     if [ -d /run/systemd/system ]; then

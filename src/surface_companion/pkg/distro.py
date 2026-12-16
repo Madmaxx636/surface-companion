@@ -78,12 +78,7 @@ def detect() -> Distro:
 
 
 def libwacom_surface_ok(d: Distro) -> bool:
-    """Wiki: on Ubuntu 26.04 and Debian testing/sid, do not install libwacom-surface (issue #2076)."""
-    if d.id == "ubuntu":
-        try:
-            return tuple(int(x) for x in d.version.split(".")[:2]) < (26, 4)
-        except ValueError:
-            return True
+    """Not on Debian testing/sid (issue #2076). Ubuntu 26.04 works again since libwacom-surface 2.20.0."""
     if d.id == "debian" and not d.version:   # testing / sid carry no VERSION_ID
         return False
     return True
