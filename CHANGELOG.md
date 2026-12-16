@@ -20,13 +20,16 @@
 - **Fixed:** runtime power management is no longer offered for the Surface Book 2's Pascal GPU.
 - **GPU disconnect warning:** if the NVIDIA GPU drops off the bus (a loose Surface Book base), a notification tells
   you to save and reboot.
+- **Tidier window:** seven sidebar entries instead of eleven, with related pages as tabs. The Home page shows what
+  needs attention first, and fixes already applied take one line each.
+- **Lighter in the tray:** the app checks the hardware four times less often while its window is closed.
 - **Updates from the app store:** once the update repository is published, installing the package keeps the app
   updated through Discover or GNOME Software (Ubuntu, Kubuntu and Debian).
 - **Graphics chip per app:** games and game launchers start on the NVIDIA GPU, everything else on Intel, and you can
   change any app on the Tuning page. It applies the next time the app is started.
 - **Processor cores:** turn cores or their second threads off and on, and see how busy each thread is.
 - **Stutter recorder:** record while you play and get what was holding the machine back.
-- **Tuning page:** each core's speed, power limits, and the NVIDIA GPU's clock, temperature, power and
+- **Cores & graphics page:** each core's speed, power limits, and the NVIDIA GPU's clock, temperature, power and
   what is holding it back. Where the GPU allows it, an optional clock offset in 15 MHz steps with Reset. Nothing is
   overclocked unless you set it.
 

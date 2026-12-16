@@ -72,6 +72,9 @@ def stylesheet(c: dict) -> str:
     QFrame#sidebar {{ background: {c['sidebar']}; border: none; }}
     QPushButton#nav {{ text-align: left; padding: 9px 12px; border: none; border-radius: 8px;
                        background: transparent; color: {c['text']}; }}
+    QTabBar#sections::tab {{ padding: 7px 14px; margin-right: 4px; border: none; border-radius: 8px; background: transparent; }}
+    QTabBar#sections::tab:hover {{ background: {c['hover']}; }}
+    QTabBar#sections::tab:selected {{ background: {c['accent']}; color: {c['accent_text']}; }}
     QPushButton#nav:hover {{ background: {c['hover']}; }}
     QPushButton#nav:checked {{ background: {c['accent']}; color: {c['accent_text']}; }}
 

@@ -14,7 +14,7 @@ from .widgets import Card, Row, Toggle, button, label
 
 
 class TuningPage(Page):
-    key, title = "tuning", "Tuning"
+    key, title = "tuning", "Cores & graphics"
     subtitle = "Which graphics chip apps use, which processor cores run, and what is happening right now."
 
     def build(self):

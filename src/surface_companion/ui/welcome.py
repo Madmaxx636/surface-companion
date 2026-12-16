@@ -490,7 +490,7 @@ class WelcomeWizard(QDialog):
 
 def tour_steps(win) -> list[dict]:
     steps = [
-        {"target": "overview", "title": "Overview",
+        {"target": "overview", "title": "Home",
          "text": "Your device at a glance: brightness, performance mode, temperature, battery, and anything that needs "
                  "attention."},
         {"target": "display", "title": "Display and keyboard",

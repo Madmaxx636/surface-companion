@@ -252,7 +252,7 @@ def _battery_lines(bat: dict) -> list[str]:
 
 
 class OverviewPage(Page):
-    key, title = "overview", "Overview"
+    key, title = "overview", "Home"
 
     def build(self):
         self.banners = QVBoxLayout()
@@ -263,6 +263,11 @@ class OverviewPage(Page):
         self.device_card.add(self.model)
         self.device_card.add(self.sub)
         self.body.addWidget(self.device_card)
+
+        self.attention = Card("Needs attention")
+        self.attention_list = QVBoxLayout()
+        self.attention.add_layout(self.attention_list)
+        self.body.addWidget(self.attention)
 
         q = Card("Quick controls")
         self.bright = SliderRow(1, 100)
@@ -296,10 +301,6 @@ class OverviewPage(Page):
         self.bat_card.add(self.bat_text)
         self.body.addWidget(self.bat_card)
 
-        self.attention = Card("Needs attention")
-        self.attention_list = QVBoxLayout()
-        self.attention.add_layout(self.attention_list)
-        self.body.addWidget(self.attention)
         self._fixes_counts = None
         self._updates = None
 
@@ -332,7 +333,8 @@ class OverviewPage(Page):
                 f"Automatic: {names.get(cfg['battery'], 'System')} on battery, {names.get(cfg['ac'], 'System')} plugged in"
                 if cfg and (st.get("overrides") or {}).get("auto_profile") else cur if ov else f"System ({cur})")
         else:
-            self.profile_row.set_desc("Not available on this kernel")
+            self.profile_row.set_desc("Switched off by a file on this computer: see Updates & Fixes"
+                                      if perf.get("blocked_by") else "Not available on this kernel")
         bat = st["battery"]
         self.bat_card.setVisible(bat.get("present", False))
         if bat.get("present"):
@@ -1215,7 +1217,9 @@ class FixesPage(Page):
                 w.deleteLater()
         hidden = 0
         if not self.win.advanced:
-            shown = [f for f in fx if f["level"] == "recommended" or f["status"] == "applied" or f.get("failed")]
+            shown = [f for f in fx if f["level"] == "recommended" or f["status"] == "applied" or f.get("failed")
+                     # the Home page sends people here for this one, so Simple view has to show it
+                     or (f["id"] == "platform-profile-driver" and f["status"] == "available")]
             hidden = len(fx) - len(shown)
             fx_all, fx = fx, shown
         self.hidden_note.setVisible(bool(hidden))
@@ -1223,7 +1227,9 @@ class FixesPage(Page):
                                  "hidden. Switch to Advanced view (bottom left) to see everything.")
         self.empty.setVisible(not fx and not hidden)
         order = {"recommended": 0, "optional": 1, "advisory": 2}
-        for f in sorted(fx, key=lambda f: (order[f["level"]], f["status"] == "applied", f["title"])):
+        def done(f):
+            return f["status"] == "applied" and not f.get("failed")
+        for f in sorted(fx, key=lambda f: (done(f), order[f["level"]], f["title"])):
             c = Card()
             head = QHBoxLayout()
             head.addWidget(label(f["title"], "h2"), 1)
@@ -1240,12 +1246,16 @@ class FixesPage(Page):
             else:
                 head.addWidget(Pill("Info", "warn"))
             c.add_layout(head)
-            c.add(label(f["summary"], "muted"))
+            compact = done(f)
+            if compact:                                  # done: the title is enough, details on hover
+                c.setToolTip(f["summary"])
+            else:
+                c.add(label(f["summary"], "muted"))
             if f.get("failed"):
                 c.add(label(f"Last attempt: {f['failed']}"))
             if f.get("note"):
                 c.add(label(f["note"]))
-            if f["steps"]:
+            if f["steps"] and not compact:
                 c.add(label(f["steps"]))
             row = QHBoxLayout()
             if f["applicable"] and not applied and f["status"] != "conflict":
@@ -1266,11 +1276,12 @@ class FixesPage(Page):
                 row.addWidget(kb)
             if f["id"] in (self._auto.get("declined") or []) and f["level"] == "recommended" and not applied:
                 row.addWidget(label("Undone by hand: not applied automatically", "muted"))
-            lk = QLabel(f"<a href='{f['source']}'>Source</a>")
-            lk.setOpenExternalLinks(True)
             row.addStretch(1)
-            row.addWidget(lk)
-            if f["reboot"]:
+            if not compact:
+                lk = QLabel(f"<a href='{f['source']}'>Source</a>")
+                lk.setOpenExternalLinks(True)
+                row.addWidget(lk)
+            if f["reboot"] and not compact:
                 row.addWidget(label("Needs a restart", "muted"))
             c.add_layout(row)
             self.list.addWidget(c)
