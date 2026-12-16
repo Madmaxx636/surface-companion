@@ -8,18 +8,19 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 import tarfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from . import automation, device, fixes, stress, sysfs, systemtest
+from . import actionlog, automation, device, fixes, profiles, stress, sysfs, systemtest
 from .fixes import auto as autofix, virtualcam
-from .fixes.base import Ctx
+from .fixes.base import Ctx, run_fix
 from . import passwordless, updates
 from .hw import throttle
-from .hw import battery, book, camera, clocks, display, pen, perf, sensors, sleep, thermal
+from .hw import battery, book, camera, clocks, cores, display, gpu, pen, perf, sensors, sleep, thermal
 from .pkg import community, distro as dist, media, nvidia, planner
 
 POLKIT_READ = ""                                   # no authorisation needed
@@ -35,6 +36,7 @@ class Settings:
     """Values re-applied at start and after resume, because firmware tends to reset them."""
     def __init__(self, path: Path | None = None):
         self.path = path or STATE_DIR / "settings.json"
+        self.unavailable: set[str] = set()     # saved settings already reported as waiting
         try:
             self.data = json.loads(self.path.read_text())
         except (OSError, ValueError):
@@ -75,19 +77,74 @@ class Settings:
                     pass
 
     def reapply(self) -> list[str]:
+        """Put saved settings back, only where needed. Returns real failures.
+
+        A setting that is already in place is left alone. One this machine cannot take at the moment (a driver that
+        is not loaded, a GPU that has gone) is kept for later and mentioned once, not reported as an error each time.
+        """
         errors = []
         if getattr(self, "auto", None):
             self.auto._last = None            # power source may have changed while asleep
             self.auto.tick()
-        steps = [("profile", perf.set_profile), ("mem_sleep", sleep.set_mem_sleep),
-                 ("charge_limit", battery.set_charge_limit), ("dgpu_always_on", book.set_dgpu_power)]
-        for key, fn in steps:
-            if key in self.data:
-                try:
-                    fn(self.data[key])
-                except Exception as e:  # noqa: BLE001
-                    errors.append(f"{key}: {e}")
+        steps = [("profile", _profile_now, perf.set_profile), ("mem_sleep", _mem_sleep_now, sleep.set_mem_sleep),
+                 ("charge_limit", _charge_limit_now, battery.set_charge_limit),
+                 ("dgpu_always_on", _dgpu_now, book.set_dgpu_power), ("gpu_offset", _offset_now, gpu.set_offset),
+                 ("cpu_cores", _cores_now, lambda want: cores.set_cores(*want))]
+        for key, now, apply in steps:
+            if key not in self.data:
+                continue
+            want = self.data[key]
+            try:
+                have = now(want)
+                if have is None:
+                    if key not in self.unavailable:
+                        self.unavailable.add(key)
+                        sys.stderr.write(f"saved setting {key!r} is waiting: this machine can't take it right now\n")
+                    continue
+                self.unavailable.discard(key)
+                if have == want:
+                    continue
+                apply(want)
+                if now(want) != want:
+                    errors.append(f"{key}: was written but did not change")
+            except Exception as e:  # noqa: BLE001
+                errors.append(f"{key}: {e}")
         return errors
+
+
+# What each saved setting is now. None means the machine cannot take the wanted value at the moment.
+
+def _profile_now(want):
+    st = perf.state()
+    if not st["available"] or want not in [c["id"] for c in st["choices"]]:
+        return None
+    return st["current"]
+
+
+def _mem_sleep_now(want):
+    st = sleep.state()["mem_sleep"]
+    return st["current"] if want in st["modes"] else None
+
+
+def _charge_limit_now(want):
+    limits = set(battery.charge_limits())
+    if not limits:
+        return None
+    return limits.pop() if len(limits) == 1 else -1          # batteries that disagree need writing
+
+
+def _dgpu_now(want):
+    return book.dgpu_always_on()
+
+
+def _cores_now(want):
+    st = cores.state()
+    return [st["on"], st["smt"]] if st["supported"] else None
+
+
+def _offset_now(want):
+    st = gpu.offset_state()
+    return st["offset"] if st["supported"] else None
 
 
 class _TTL:
@@ -147,7 +204,10 @@ def run_background(settings: "Settings", reason: str, log: Log | None = None) ->
     """The background job: wait for the package manager, put saved settings back, then apply and repair fixes.
     Runs at boot, once a day, after package updates (surface-companion-repair.service) and on request."""
     import sys
-    log = log or (lambda line: sys.stderr.write(f"auto-fix ({reason}): {line}\n"))
+    def to_both(line: str) -> None:
+        sys.stderr.write(f"auto-fix ({reason}): {line}\n")
+        actionlog.record(f"auto-fix ({reason}): {line}")
+    log = log or to_both
     if not autofix.load(autofix.system_state_path())["enabled"]:
         log("Automatic fixes are off.")
         return []
@@ -160,6 +220,30 @@ def run_background(settings: "Settings", reason: str, log: Log | None = None) ->
         global _dev_cache, _distro_cache
         _dev_cache, _distro_cache = _TTL(3600), _TTL(3600)      # an update may have changed the kernel or distro
         return autofix.run(_ctx(), "system", autofix.system_state_path(), log)
+
+
+def setup_preview(ctx: Ctx, fix_ids: list[str] | None = None, components: list[str] | None = None) -> list[str]:
+    """What setting up would do, without doing any of it. With no fix_ids: every recommended fix."""
+    out = [f"Device: {profiles.profile(ctx.dev).name}"
+           + ("" if profiles.profile(ctx.dev).known else " (not listed by linux-surface: base set only)")]
+    if components:
+        for step in planner.plan_install(components, ctx.dev, ctx.distro).steps:
+            out.append(f"Would run: {step.title}: {step.describe()}")
+    for r in fixes.evaluate(ctx):
+        if r["scope"] != "system" or not r["applicable"]:
+            continue
+        if fix_ids is None and r["level"] != "recommended":
+            continue
+        if fix_ids is not None and r["id"] not in fix_ids:
+            continue
+        if r["status"] != "available":
+            out.append(f"Skip (already in place or not needed): {r['title']}")
+            continue
+        out.append(f"Would apply: {r['title']}" + (" (needs a restart)" if r["reboot"] else ""))
+        f = fixes.get(r["id"])
+        out += [f"    {line}" for line in (f.preview(ctx) if f.preview else [r["summary"]])]
+    out.append("Nothing was changed.")
+    return out
 
 
 def diagnostics(log: Log, out_dir: str | Path | None = None) -> str:
@@ -251,6 +335,35 @@ def build(settings: Settings) -> dict[str, Action]:
                 pass
         settings.clear("orig_lid_wake")
 
+    def get_tuning(a):
+        out = {"cpu": clocks.cpu(), "rapl": gpu.rapl(), "profile": perf.state().get("current"), "gpu": gpu.nvidia(),
+               "load": cores.load(), "cores": cores.state(),
+               "throttled": sysfs.read_int(f"{cores.CPU}/cpu0/thermal_throttle/package_throttle_count")}
+        if not a.get("light"):                 # recording leaves this out, to disturb the game as little as possible
+            out["offset"] = gpu.offset_state()
+        return out
+
+    def set_cpu_cores(a):
+        count, smt = a.get("cores"), a.get("smt")
+        if not isinstance(count, int) or isinstance(count, bool) or not isinstance(smt, bool):
+            raise ValueError("Expected a number of cores and whether to use two threads per core")
+        cores.set_cores(count, smt)
+        st = cores.state()
+        if count == st["cores"] and (smt or not st["smt_possible"]):
+            settings.clear("cpu_cores")        # everything on is how the machine starts anyway
+        else:
+            settings.set("cpu_cores", [st["on"], st["smt"]])
+
+    def set_gpu_offset(a):
+        mhz = a.get("offset")
+        if not isinstance(mhz, int) or isinstance(mhz, bool):
+            raise ValueError("The offset is a whole number of MHz")
+        gpu.set_offset(mhz)
+        if mhz:
+            settings.set("gpu_offset", mhz)
+        else:
+            settings.clear("gpu_offset")           # factory clocks: nothing left to put back
+
     def set_dgpu(a):
         on = bool(a["dgpu_always_on"])
         book.set_dgpu_power(on)
@@ -271,10 +384,31 @@ def build(settings: Settings) -> dict[str, Action]:
             raise ValueError("Invalid options")
         ctx = _ctx()
         ctx.options = dict(opts)                 # the fix itself checks these against what it detected
-        with autofix.lock():
-            f.apply(ctx, log)
+        try:
+            with autofix.lock():
+                changed = run_fix(f, ctx, log)
+        except Exception as e:
+            autofix.record_failure(autofix.system_state_path(), f.id, f.title, str(e) or e.__class__.__name__)
+            raise
         autofix.record_manual_apply(autofix.system_state_path(), f.id, opts)
+        if not changed:
+            return f"{f.title}: already in place"
         return f"{f.title}: done" + (" (restart to finish)" if f.reboot else "")
+
+    def get_fixes(a):
+        rows = fixes.evaluate(_ctx())
+        why = autofix.failed(autofix.system_state_path())
+        for r in rows:
+            if r["status"] == "available" and r["id"] in why:
+                r["failed"] = why[r["id"]] or "The last attempt did not work"
+        return rows
+
+    def dry_run(a):
+        ids, comps = a.get("fixes"), a.get("components")
+        for v in (ids, comps):
+            if v is not None and not (isinstance(v, list) and all(isinstance(x, str) for x in v)):
+                raise ValueError("Expected a list of names")
+        return setup_preview(_ctx(), ids, comps or [])
 
     def revert_fix(a, log):
         f = fixes.get(a["id"])
@@ -398,7 +532,8 @@ def build(settings: Settings) -> dict[str, Action]:
         if pl["blockers"]:
             raise RuntimeError(" ".join(pl["blockers"]))
         if pl["interactive"]:
-            raise RuntimeError("Secure Boot is on, so this has to run in a terminal where you can answer the key prompts.")
+            raise RuntimeError("This has to run in a terminal where you can answer the installer's questions (Secure Boot "
+                               "keys or an AUR build).")
         steps = [planner.Step(s["title"], s["kind"], argv=s["argv"]) for s in pl["steps"]]
         if not planner.run_plan(planner.Plan(steps=steps), log):
             raise RuntimeError("Installing the NVIDIA driver did not complete")
@@ -426,7 +561,8 @@ def build(settings: Settings) -> dict[str, Action]:
         "get_state": Action(POLKIT_READ, lambda a: {**fast_state(), "overrides": settings.overrides(),
                                                     "auto_profile_config": settings.data.get("auto_profile")}),
         "get_slow_state": Action(POLKIT_READ, lambda a: slow_state()),
-        "get_fixes": Action(POLKIT_READ, lambda a: [x for x in fixes.evaluate(_ctx())]),
+        "get_fixes": Action(POLKIT_READ, get_fixes),
+        "dry_run": Action(POLKIT_READ, dry_run),
         "get_software": Action(POLKIT_READ, lambda a: {
             "distro": get_distro().to_dict(),
             "system": planner.system_status(get_device(), get_distro()),
@@ -460,6 +596,9 @@ def build(settings: Settings) -> dict[str, Action]:
         # privileged jobs
         "list_usb_drives": Action(POLKIT_READ, list_usb_drives),
         "write_installer": Action(POLKIT_ADMIN, write_installer, job=True),
+        "get_tuning": Action(POLKIT_READ, get_tuning),
+        "set_gpu_offset": Action(POLKIT_ADMIN, set_gpu_offset),
+        "set_cpu_cores": Action(POLKIT_CONTROL, set_cpu_cores),
         "get_password_prompts": Action(POLKIT_READ, get_password_prompts),
         "set_password_prompts": Action(POLKIT_ADMIN, set_password_prompts),
         "get_autofix": Action(POLKIT_READ, get_autofix),
@@ -471,6 +610,7 @@ def build(settings: Settings) -> dict[str, Action]:
         "run_updates_now": Action(POLKIT_CONTROL, lambda a: start_updates({"force": True})),
         "set_updates": Action(POLKIT_ADMIN, lambda a: updates.configure(a.get("enabled"), a.get("parts"))),
         "set_autofix": Action(POLKIT_ADMIN, set_autofix),
+        "finish_setup": Action(POLKIT_ADMIN, lambda a: autofix.finish_setup(autofix.system_state_path())),
         "set_fix_keep": Action(POLKIT_ADMIN, set_fix_keep),
         "retry_fix": Action(POLKIT_ADMIN, retry_fix),
         "run_autofix": Action(POLKIT_ADMIN, run_autofix, job=True),

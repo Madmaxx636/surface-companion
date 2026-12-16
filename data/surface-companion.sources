@@ -1,0 +1,5 @@
+Types: deb
+URIs: https://madmaxx636.github.io/surface-companion/apt
+Suites: stable
+Components: main
+Signed-By: /usr/share/keyrings/surface-companion-archive.gpg

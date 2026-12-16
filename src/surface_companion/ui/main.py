@@ -5,7 +5,7 @@ from collections import defaultdict, deque
 from PyQt6.QtCore import QTimer, Qt
 from PyQt6.QtGui import QAction
 from PyQt6.QtWidgets import (QMenu as _QMenu, QButtonGroup, QFrame, QHBoxLayout, QLabel, QMainWindow, QMenu, QPushButton,
-                             QStackedWidget, QSystemTrayIcon, QVBoxLayout, QWidget)
+                             QStackedWidget, QTabBar, QSystemTrayIcon, QVBoxLayout, QWidget)
 
 from . import icons, prefs, theme
 from .backend import Backend
@@ -16,6 +16,7 @@ import time
 from ..pkg import community, nvidia as nvidia_mod
 from .dialogs import JobDialog, confirm, confirm_risk, notify
 from .welcome import Tour, WelcomeWizard
+from .tuning import TuningPage
 from .pages import (BookPage, CameraPage, DisplayPage, FixesPage, OverviewPage, PenPage, PerformancePage,
                     PowerPage, SoftwarePage, TestPage)
 from .tray import TrayMenu, tooltip as tray_tooltip
@@ -24,6 +25,13 @@ from .widgets import label
 AUTOFIX_POLL_MS = 5 * 60 * 1000
 
 POLL_MS = 2500
+HIDDEN_POLL_MS = 10_000
+# the sidebar: related pages share one entry and appear as tabs
+SECTIONS = (("Home", "home", ("overview",)), ("Performance", "performance", ("performance", "tuning")),
+            ("Battery & Sleep", "sleep", ("sleep",)), ("Screen & Input", "display", ("display", "pen", "camera")),
+            ("Surface Book", "book", ("book",)), ("Updates & Fixes", "fixes", ("software", "fixes")),
+            ("System test", "test", ("test",)))
+TAB_NAMES = {"performance": "Power & heat", "tuning": "Cores & graphics", "software": "Software", "fixes": "Fixes"}
 
 
 class MainWindow(QMainWindow):
@@ -63,25 +71,26 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget()
         self.pages: dict[str, QWidget] = {}
         self.nav: dict[str, QPushButton] = {}
-        specs = [("overview", "home", OverviewPage), ("display", "display", DisplayPage),
-                 ("performance", "performance", PerformancePage), ("sleep", "sleep", PowerPage),
-                 ("book", "book", BookPage), ("pen", "pen", PenPage), ("camera", "camera", CameraPage),
-                 ("fixes", "fixes", FixesPage), ("test", "test", TestPage),
-                 ("software", "software", SoftwarePage)]
+        classes = {c.key: c for c in (OverviewPage, DisplayPage, PerformancePage, PowerPage, BookPage, PenPage,
+                                      CameraPage, FixesPage, TuningPage, TestPage, SoftwarePage)}
+        self.section_of: dict[str, tuple] = {}          # page key -> its section's page keys
+        self.last_page: dict[tuple, str] = {}
         self.icon_names = {}
-        for key, icon, cls in specs:
-            page = cls(self)
-            self.pages[key] = page
-            self.stack.addWidget(page)
-            b = QPushButton("  " + page.title.replace("&", "&&"))
+        for title, icon, keys in SECTIONS:
+            b = QPushButton("  " + title.replace("&", "&&"))
             b.setObjectName("nav")
             b.setCheckable(True)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
-            b.clicked.connect(lambda _=False, k=key: self.goto(k))
+            b.clicked.connect(lambda _=False, k=keys: self.goto(self.last_page.get(k, k[0])))
             self.nav_group.addButton(b)
             sl.addWidget(b)
-            self.nav[key] = b
-            self.icon_names[key] = icon
+            for key in keys:
+                page = classes[key](self)
+                self.pages[key] = page
+                self.stack.addWidget(page)
+                self.section_of[key] = keys
+                self.nav[key] = b                          # every page in a section shares its sidebar button
+                self.icon_names[key] = icon
         self.nav["book"].setVisible(False)
         sl.addStretch(1)
         self.mode_box = QFrame()
@@ -119,6 +128,18 @@ class MainWindow(QMainWindow):
         right = QVBoxLayout()
         right.setSpacing(0)
         outer.addLayout(right, 1)
+        self.tabs = QTabBar()
+        self.tabs.setObjectName("sections")
+        self.tabs.setDrawBase(False)
+        self.tabs.setExpanding(False)
+        self.tabs.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.tabs.currentChanged.connect(lambda i: i >= 0 and self.goto(self.tabs.tabData(i)))
+        self.tab_row = QWidget()
+        row = QHBoxLayout(self.tab_row)
+        row.setContentsMargins(28, 14, 28, 0)
+        row.addWidget(self.tabs)
+        row.addStretch(1)
+        right.addWidget(self.tab_row)
         right.addWidget(self.stack, 1)
         self.toast_label = QLabel("")
         self.toast_label.setObjectName("banner")
@@ -223,6 +244,14 @@ class MainWindow(QMainWindow):
             self.stack.currentWidget().update_state(self.state)
 
     # -- automatic fixes
+    def watch_gpu_apps(self):
+        """Keep newly installed games on the NVIDIA GPU; does nothing on machines without one."""
+        def sync():
+            from .. import gpuapps
+            from ..hw import book
+            return gpuapps.sync() if book.dgpu() else 0
+        self.backend.run_local(sync, ok=lambda _: None, err=lambda m: None)
+
     def start_autofix(self):
         """At login: apply this user's per-user fixes (follows the system-wide switch), then report what the service did."""
         def run_user():
@@ -342,8 +371,34 @@ class MainWindow(QMainWindow):
         elif page in self.nav:
             self.goto(page)
 
+    def _show_tabs(self, key: str):
+        keys = self.section_of[key]
+        self.last_page[keys] = key
+        self.tabs.blockSignals(True)
+        if [self.tabs.tabData(i) for i in range(self.tabs.count())] != list(keys):
+            while self.tabs.count():
+                self.tabs.removeTab(0)
+            for k in keys:
+                i = self.tabs.addTab(TAB_NAMES.get(k, self.pages[k].title).replace("&", "&&"))
+                self.tabs.setTabData(i, k)
+        self.tabs.setCurrentIndex(keys.index(key))
+        self.tabs.blockSignals(False)
+        self.tab_row.setVisible(len(keys) > 1)
+
+    def hideEvent(self, e):
+        super().hideEvent(e)
+        if hasattr(self, "timer"):
+            self.timer.setInterval(HIDDEN_POLL_MS)         # in the tray: only alerts and the tooltip need this
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        if hasattr(self, "timer"):
+            self.timer.setInterval(POLL_MS)
+            self.refresh()
+
     def goto(self, key: str):
         self.nav[key].setChecked(True)
+        self._show_tabs(key)
         self.stack.setCurrentWidget(self.pages[key])
         self.pages[key].on_show()
         if self.state:
@@ -440,8 +495,8 @@ class MainWindow(QMainWindow):
                 return
             detail = "\n".join(f"• {s['title']}\n    {s['describe']}" for s in pl["steps"])
             detail += "\n\n" + "\n".join(pl["notes"]) + "\n\nThings to know:\n" + "\n".join("• " + r for r in pl["risks"])
-            where = ("It will open a terminal, because Secure Boot needs you to answer prompts."
-                     if pl["interactive"] else "You'll be asked for your administrator password.")
+            where = ("It will open a terminal, because the installer has questions only you can answer."
+                     if pl["interactive"] else "It runs inside the app.")
             if not confirm(self, "Install the NVIDIA driver?",
                            "This installs NVIDIA's own graphics driver for the discrete GPU.", detail + "\n\n" + where,
                            "Install"):

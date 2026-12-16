@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QP
                              QStackedWidget, QVBoxLayout, QWidget)
 
 from . import prefs, theme
-from .dialogs import confirm
+from .dialogs import ask_step, confirm, notify
 from .widgets import Card, Pill, Row, button, label
 
 SCAN_STEPS = [
@@ -88,9 +88,13 @@ def summarize(data: dict) -> dict:
     rec = [f for f in fixes if f["level"] == "recommended" and f["status"] == "available"]
     opt = [f for f in fixes if f["level"] != "recommended" and f["status"] == "available" and f["level"] != "advisory"]
     return {"dev": dev, "system": system, "kernel": kn, "verdict": verdict, "features": feats,
-            "recommended_fixes": rec, "optional_fixes": opt, "updates": ups["updates"], "warnings": ups["warnings"],
+            "recommended_fixes": rec, "optional_fixes": opt, "updates": ups["updates"], "warnings": ups["warnings"], "book": st.get("book") or {},
             "distro": sw.get("distro", {}), "assessment": sw.get("assessment", {"level": "supported", "reasons": []}),
             "components": sw.get("components", []), "battery": bat, "memory_mb": (st.get("clocks") or {}).get("memory", {}).get("total_mb")}
+
+
+# What every supported Surface gets; a component a model or distribution can't use is skipped by the planner.
+BASE_COMPONENTS = ("kernel", "iptsd", "libwacom", "secureboot", "control", "thermald", "dtx")
 
 
 def setup_items(summary: dict) -> list[dict]:
@@ -106,12 +110,19 @@ def setup_items(summary: dict) -> list[dict]:
                       "why": "Needed to find and update Surface kernels and drivers.",
                       "action": "setup_repo", "args": {}})
     comps = {c["id"]: c for c in s["components"]}
-    if can and comps.get("kernel", {}).get("installable") and not comps["kernel"].get("installed") and not s["kernel"].get("installed"):
-        ids = [i for i in ("kernel", "iptsd", "libwacom", "secureboot")
-               if comps.get(i, {}).get("installable") and not comps[i].get("installed")]
-        items.append({"id": "install", "title": "Install the linux-surface kernel and touch/pen support",
-                      "why": "Adds drivers for Surface hardware that stock kernels lack.",
-                      "action": "install", "args": {"ids": ids, "accept_unsupported": False}})
+    if can:
+        kernel_there = comps.get("kernel", {}).get("installed") or s["kernel"].get("installed")
+        ids = [i for i in BASE_COMPONENTS if comps.get(i, {}).get("installable") and not comps[i].get("installed")
+               and not (kernel_there and i in ("kernel", "secureboot"))]
+        if ids:
+            items.append({"id": "install", "title": "Install the Surface kernel, touch support and tools",
+                          "why": ", ".join(comps[i].get("title", i) for i in ids) + ".",
+                          "action": "install", "args": {"ids": ids, "accept_unsupported": False}})
+    gpu = (s.get("book") or {}).get("dgpu")
+    if can and gpu and gpu.get("driver") != "nvidia":
+        items.append({"id": "nvidia", "title": "Install the NVIDIA driver",
+                      "why": "For the separate graphics chip. You see the exact packages before anything is installed.",
+                      "action": "nvidia", "args": {}})
     if can and s["updates"]:
         items.append({"id": "update", "title": f"Update {len(s['updates'])} Surface package"
                       + ("s" if len(s["updates"]) != 1 else ""),
@@ -416,8 +427,18 @@ class WelcomeWizard(QDialog):
             c.add(label(it["why"], "muted"))
             self.setup_body.addWidget(c)
             self.checks.append((cb, it))
-        self.setup_body.addWidget(label("Each step asks for your password once. You'll see exactly what runs.", "muted"))
+        self.setup_body.addWidget(label("You're asked before each step, or choose “Apply all”. Everything done is "
+                                        "written to a log.", "muted"))
+        self.setup_body.addWidget(button("Preview without changing anything", "link", self._preview))
         self.setup_body.addStretch(1)
+
+    def _preview(self):
+        todo = [it for cb, it in self.checks if cb.isChecked()]
+        args = {"fixes": [it["args"]["id"] for it in todo if it["action"] == "apply_fix"],
+                "components": [i for it in todo if it["action"] == "install" for i in it["args"]["ids"]]}
+        others = [f"Would run: {it['title']}" for it in todo if it["action"] not in ("apply_fix", "install")]
+        self.b.call("dry_run", args, ok=lambda lines: notify(self, "Preview", "\n".join(others + lines)),
+                    err=lambda m: notify(self, "Preview", m))
 
     def _refresh_setup_button(self, *_):
         if self.stack.currentIndex() != 3:
@@ -431,24 +452,25 @@ class WelcomeWizard(QDialog):
             self._go(4)
             self._fill_done([])
             return
-        if not confirm(self, "Set up now?", "This will:\n\n" + "\n".join("• " + it["title"] for it in todo),
-                       "You'll be asked for your administrator password.", "Set up"):
-            return
-        results = []
-
-        def step(i):
-            if i >= len(todo):
-                self._fill_done(results)
-                self._go(4)
-                return
-            it = todo[i]
+        results, everything = [], False
+        for it in todo:
+            if not everything:
+                answer = ask_step(self, it["title"], it["why"])
+                if answer == "stop":
+                    break
+                if answer == "skip":
+                    continue
+                everything = answer == "all"
+            if it["action"] == "nvidia":
+                self.win.install_nvidia()          # has its own confirmation, and a terminal when it must ask things
+                continue
             self.win.run_job(it["title"], it["action"], it["args"], lambda ok, m, it=it: results.append((it, ok, m)))
-            if results and not results[-1][1]:
-                self._fill_done(results)
-                self._go(4)
-                return
-            step(i + 1)
-        step(0)
+            if results and not results[-1][1]:       # a failed step may be needed by the next one
+                break
+        if any(ok for _, ok, _ in results):          # setup has happened: the daily background fixes may start
+            self.b.call("finish_setup", ok=lambda _: None, err=lambda m: None)
+        self._fill_done(results)
+        self._go(4)
 
     def _fill_done(self, results):
         if not results:
@@ -468,7 +490,7 @@ class WelcomeWizard(QDialog):
 
 def tour_steps(win) -> list[dict]:
     steps = [
-        {"target": "overview", "title": "Overview",
+        {"target": "overview", "title": "Home",
          "text": "Your device at a glance: brightness, performance mode, temperature, battery, and anything that needs "
                  "attention."},
         {"target": "display", "title": "Display and keyboard",

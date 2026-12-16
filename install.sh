@@ -25,6 +25,8 @@ fi
 if [[ $mode == uninstall ]]; then
   systemctl disable --now surface-companion.service 2>/dev/null || true
   systemctl disable --now surface-companion-update.timer 2>/dev/null || true
+  systemctl disable --now surface-companion-watch.service 2>/dev/null || true
+  rm -f /usr/lib/systemd/system/surface-companion-watch.service /usr/bin/surface-companion-gpu
   rm -f /usr/lib/systemd/system/surface-companion-update.service /usr/lib/systemd/system/surface-companion-update.timer
   rm -f /etc/polkit-1/rules.d/49-surface-companion.rules
   rm -rf "$LIB"
@@ -85,7 +87,9 @@ install -Dm644 "$here/data/org.surfacecompanion.policy" /usr/share/polkit-1/acti
 install -Dm644 "$here/data/org.surfacecompanion.Daemon.conf" /usr/share/dbus-1/system.d/org.surfacecompanion.Daemon.conf
 install -Dm644 "$here/data/org.surfacecompanion.Daemon.service" /usr/share/dbus-1/system-services/org.surfacecompanion.Daemon.service
 install -Dm644 "$here/data/surface-companion.service" /usr/lib/systemd/system/surface-companion.service
+install -Dm755 "$here/data/surface-companion-gpu" /usr/bin/surface-companion-gpu
 install -Dm644 "$here/data/surface-companion-repair.service" /usr/lib/systemd/system/surface-companion-repair.service
+install -Dm644 "$here/data/surface-companion-watch.service" /usr/lib/systemd/system/surface-companion-watch.service
 install -Dm644 "$here/data/surface-companion-update.service" /usr/lib/systemd/system/surface-companion-update.service
 install -Dm644 "$here/data/surface-companion-update.timer" /usr/lib/systemd/system/surface-companion-update.timer
 # Repair after updates: each package manager starts surface-companion-repair.service when it is done.
@@ -102,4 +106,5 @@ systemctl daemon-reload
 systemctl reload dbus 2>/dev/null || systemctl reload dbus-broker 2>/dev/null || true
 systemctl enable --now surface-companion.service
 systemctl enable --now surface-companion-update.timer
+systemctl enable --now surface-companion-watch.service
 echo "Installed. Open “Surface Companion” from your application menu, or run: surface-companion"

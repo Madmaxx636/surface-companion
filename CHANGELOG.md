@@ -1,5 +1,38 @@
 # Changelog
 
+## Unreleased
+
+- **No more repeated "reapplying" errors:** a saved setting that is already in place is left alone, and one your
+  computer can't take right now is kept for later and mentioned once. If a file on your computer is blocking the
+  performance-mode driver, the Performance page names it.
+- **Setup asks first:** you're asked before each step (or choose "Apply all"), can preview it, and everything is
+  written to a log. A new install changes nothing until you've been asked.
+- **Base setup:** the performance profile follows the charger, GRUB starts the Surface kernel by default, a file
+  blocking the performance-mode driver can be undone with one click, and libwacom-surface installs on Ubuntu 26.04
+  again.
+- **Fixed: wrong thermal config.** Surface Laptop 3 and 5 were given the Laptop 1's thermald settings, which slow
+  the CPU from about 50 °C. A config is now offered only for the model it was written for; if you applied it, undo
+  "CPU throttles hard when hot" on the Fixes page.
+- **Surface Book:** setup installs the detach daemon and makes sure its three kernel modules load.
+- **NVIDIA:** setup offers the driver. Fedora adds RPM Fusion (you approve it), Arch builds the 580 driver with your
+  AUR helper, and Arch's newer cards now get the packages that exist. Steam starts on the NVIDIA GPU without launch
+  options. If `nvidia-smi` finds no GPU, the Fixes page says which driver has it.
+- **Fixed:** runtime power management is no longer offered for the Surface Book 2's Pascal GPU.
+- **GPU disconnect warning:** if the NVIDIA GPU drops off the bus (a loose Surface Book base), a notification tells
+  you to save and reboot.
+- **Tidier window:** seven sidebar entries instead of eleven, with related pages as tabs. The Home page shows what
+  needs attention first, and fixes already applied take one line each.
+- **Lighter in the tray:** the app checks the hardware four times less often while its window is closed.
+- **Updates from the app store:** once the update repository is published, installing the package keeps the app
+  updated through Discover or GNOME Software (Ubuntu, Kubuntu and Debian).
+- **Graphics chip per app:** games and game launchers start on the NVIDIA GPU, everything else on Intel, and you can
+  change any app on the Tuning page. It applies the next time the app is started.
+- **Processor cores:** turn cores or their second threads off and on, and see how busy each thread is.
+- **Stutter recorder:** record while you play and get what was holding the machine back.
+- **Cores & graphics page:** each core's speed, power limits, and the NVIDIA GPU's clock, temperature, power and
+  what is holding it back. Where the GPU allows it, an optional clock offset in 15 MHz steps with Reset. Nothing is
+  overclocked unless you set it.
+
 ## 0.10.0
 
 - **One password, no more prompts:** a new switch under Software & Updates stops the app asking for your password

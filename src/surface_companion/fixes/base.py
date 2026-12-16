@@ -42,6 +42,30 @@ class Fix:
     conflicts: tuple[str, ...] = ()                  # ids of fixes that cannot be applied together with this one
     choices: Callable[[Ctx], list[dict]] | None = None   # [{"id", "label"}] the user must pick from before applying
     undo_hint: Callable[[Ctx], str] | None = None    # what to tell someone blocked by this fix, when "undo it" won't do
+    confirm: Callable[[Ctx], bool] | None = None     # a stronger verify() than "detect no longer says available"
+    preview: Callable[[Ctx], list[str]] | None = None   # exact changes, for a dry run
+
+    # Every fix answers to check(), apply(), verify() and revert().
+    def check(self, ctx: Ctx) -> bool:
+        """True when there is nothing to do: already in place, or not needed here."""
+        return self.detect(ctx) != "available"
+
+    def verify(self, ctx: Ctx) -> bool:
+        """Did apply() take?"""
+        return self.confirm(ctx) if self.confirm else self.check(ctx)
+
+
+def run_fix(fix, ctx: Ctx, log: Log) -> bool:
+    """Apply a fix the only way the app does: not at all if it is already in place, and checked afterwards.
+    Returns False when there was nothing to do."""
+    checks = isinstance(fix, Fix)
+    if checks and fix.check(ctx):
+        log(f"{fix.title}: already in place, nothing to do")
+        return False
+    fix.apply(ctx, log)
+    if checks and not fix.verify(ctx):
+        raise RuntimeError("It ran without an error, but checking afterwards shows it is not in place")
+    return True
 
 
 def is_managed(path: str) -> bool:

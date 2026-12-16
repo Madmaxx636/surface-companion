@@ -244,7 +244,7 @@ def test_manual_apply_and_undo_through_the_service_are_recorded(root, monkeypatc
     from surface_companion import fixes
     from surface_companion.fixes.base import Fix
     done = []
-    f = Fix("t-fix", "T", "s", "c", "u", "recommended", applies=lambda c: True, detect=lambda c: "available",
+    f = Fix("t-fix", "T", "s", "c", "u", "recommended", applies=lambda c: True, detect=lambda c: "applied" if done else "available",
             apply=lambda c, l: done.append("apply"), revert=lambda c, l: done.append("revert"))
     monkeypatch.setattr(fixes, "get", lambda fid: f)
     monkeypatch.setattr(fixes, "conflict_for", lambda fid, c: "")

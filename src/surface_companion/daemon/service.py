@@ -21,7 +21,7 @@ import gi
 gi.require_version("Gio", "2.0")
 from gi.repository import Gio, GLib  # noqa: E402
 
-from .. import __version__, actions, sysfs  # noqa: E402
+from .. import actionlog, __version__, actions, sysfs  # noqa: E402
 from ..hw import throttle  # noqa: E402
 
 NAME = "org.surfacecompanion.Daemon"
@@ -93,6 +93,8 @@ class Daemon:
             if not self.authorised(sender, act.polkit):
                 invocation.return_dbus_error("org.surfacecompanion.Error.NotAuthorized", "Not authorised")
                 return
+            if act.polkit:                        # everything that changes something goes in the record
+                actionlog.record(f"asked: {name} {json.dumps({k: v for k, v in args.items() if k != '_uid'})}")
             if act.job:
                 job = uuid.uuid4().hex[:8]
                 threading.Thread(target=self._run_job, args=(job, act, args), daemon=True).start()
@@ -114,10 +116,15 @@ class Daemon:
         if not self.job_lock.acquire(blocking=False):
             self._emit("JobFinished", "(sbs)", (job, False, "Another change is already in progress"))
             return
+        def out(line: str) -> None:
+            actionlog.record(line)
+            self._emit("JobOutput", "(ss)", (job, line))
         try:
-            msg = act.fn(args, lambda line: self._emit("JobOutput", "(ss)", (job, line)))
+            msg = act.fn(args, out)
+            actionlog.record(f"finished: {msg if isinstance(msg, str) else 'ok'}")
             self._emit("JobFinished", "(sbs)", (job, True, msg if isinstance(msg, str) else json.dumps(msg)))
         except Exception as e:  # noqa: BLE001
+            actionlog.record(f"failed: {e}")
             self._emit("JobFinished", "(sbs)", (job, False, str(e) or e.__class__.__name__))
         finally:
             self.job_lock.release()
@@ -194,9 +201,14 @@ def main(argv=None):
                     help="print programs using the discrete GPU; exit 1 if there are any (used by the detach handler)")
     ap.add_argument("--repair", action="store_true",
                     help="apply and repair fixes once, then exit (run by surface-companion-repair.service after updates)")
+    ap.add_argument("--watch", action="store_true",
+                    help="warn when the NVIDIA GPU disconnects (run by surface-companion-watch.service)")
     ap.add_argument("--update", action="store_true",
                     help="install updates once if turned on, then exit (run by surface-companion-update.service)")
     a = ap.parse_args(argv)
+    if a.watch:
+        from .. import watcher
+        return watcher.run()
     if a.update:
         from .. import updates
         from ..fixes import auto
@@ -217,4 +229,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

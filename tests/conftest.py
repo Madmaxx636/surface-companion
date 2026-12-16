@@ -5,6 +5,30 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+
+def _block_password_prompts():
+    """Tests run as a real person on a real desktop: nothing they do may reach systemd, pkexec or sudo, which would
+    open a password window. Stand-ins go first on PATH for the whole run, so background threads that outlive a
+    test are covered too. Asking systemd a question (is-active and the like) still works."""
+    import os
+    import shutil
+    import tempfile
+    shims = Path(tempfile.mkdtemp(prefix="sc-test-bin-"))
+    real = shutil.which("systemctl") or "/bin/false"
+    scripts = {
+        "systemctl": '#!/bin/sh\nfor a in "$@"; do case "$a" in -*) continue;; is-active|is-enabled|is-failed|show|'
+                     f'list-units|list-unit-files|list-timers|cat|status) exec {real} "$@";; *) exit 1;; esac; done\n',
+        "pkexec": "#!/bin/sh\nexit 127\n",
+        "sudo": "#!/bin/sh\nexit 127\n",
+    }
+    for name, body in scripts.items():
+        (shims / name).write_text(body)
+        (shims / name).chmod(0o755)
+    os.environ["PATH"] = f"{shims}{os.pathsep}{os.environ['PATH']}"
+
+
+_block_password_prompts()
+
 from surface_companion import sysfs  # noqa: E402
 
 
@@ -30,6 +54,7 @@ def _autofix_paths(tmp_path_factory, monkeypatch):
     monkeypatch.setattr(auto, "STATE_DIR", d / "state")
     monkeypatch.setattr(auto, "LOCK_PATH", d / "run/fixes.lock")
     monkeypatch.setenv("XDG_STATE_HOME", str(d / "home-state"))
+    monkeypatch.setenv("SC_LOG_DIR", str(d / "log"))
     def no_wait(*a, **k):
         return True
     no_wait.real = auto.wait_for_package_manager             # tests of the real wait use this

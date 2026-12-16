@@ -76,27 +76,31 @@ def rows(c):
 
 # ---------------------------------------------------------------- runtime power management
 
+B3 = "Surface Book 3"     # Turing: runtime power management is only ever offered for these
+
+
 def test_power_save_needs_a_book_with_a_gpu_and_the_nvidia_module(root, monkeypatch):
     W(monkeypatch, root, modules=())
-    assert "dgpu-power-save" not in rows(ctx())
+    assert "dgpu-power-save" not in rows(ctx(B3))
     W(monkeypatch, root)
-    r = rows(ctx())["dgpu-power-save"]
+    r = rows(ctx(B3))["dgpu-power-save"]
     assert r["level"] == "optional" and r["reboot"] and r["source"].endswith("Runtime-Power-Management")
-    assert "dgpu-power-save" not in {x["id"] for x, _ in auto.plan(fixes.evaluate(ctx()), auto.blank())}
+    assert "dgpu-power-save" not in {x["id"] for x, _ in auto.plan(fixes.evaluate(ctx(B3)), auto.blank())}
     assert "dgpu-power-save" not in rows(ctx("Surface Laptop 3"))
+    assert "dgpu-power-save" not in rows(ctx("Surface Book 2"))       # Pascal: never
 
 
 def test_power_save_writes_the_wiki_files_and_undoes_them(root, monkeypatch):
     w = W(monkeypatch, root)
-    dgpu.pm_apply(ctx(), lambda l: None)
+    dgpu.pm_apply(ctx(B3), lambda l: None)
     mp = (root / "etc/modprobe.d/surface-companion-dgpu.conf").read_text()
     assert "options nvidia NVreg_DynamicPowerManagement=0x02" in mp and "options nvidia_drm modeset=0" in mp
     ud = (root / "etc/udev/rules.d/80-surface-companion-nvidia-pm.rules").read_text()
     assert ud.count('ATTR{vendor}=="0x10de"') == 6 and 'ACTION=="unbind"' in ud and ud.startswith(MARK)
     assert ["udevadm", "control", "--reload"] in w.sh
     assert (root / f"sys/bus/pci/devices/{ADDR}/power/control").read_text() == "auto"
-    assert rows(ctx())["dgpu-power-save"]["status"] == "applied"
-    dgpu.pm_revert(ctx(), lambda l: None)
+    assert rows(ctx(B3))["dgpu-power-save"]["status"] == "applied"
+    dgpu.pm_revert(ctx(B3), lambda l: None)
     assert not (root / "etc/modprobe.d/surface-companion-dgpu.conf").exists()
     assert not (root / "etc/udev/rules.d/80-surface-companion-nvidia-pm.rules").exists()
 
@@ -106,11 +110,11 @@ def test_power_save_counts_other_peoples_setup_and_never_overwrites(root, monkey
     put(root, "/etc/modprobe.d/dgpu.conf", "options nvidia_drm modeset=0\noptions nvidia NVreg_DynamicPowerManagement=0x02\n")
     put(root, "/etc/udev/rules.d/80-nvidia-pm.rules",
         'ACTION=="bind", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{power/control}="auto"\n')
-    r = rows(ctx())["dgpu-power-save"]
+    r = rows(ctx(B3))["dgpu-power-save"]
     assert r["status"] == "applied" and "dgpu.conf" in r["note"] and "80-nvidia-pm.rules" in r["note"]
     put(root, "/etc/udev/rules.d/80-surface-companion-nvidia-pm.rules", "# mine\n")
     with pytest.raises(RuntimeError, match="not overwriting"):
-        dgpu.pm_apply(ctx(), lambda l: None)
+        dgpu.pm_apply(ctx(B3), lambda l: None)
     assert not (root / "etc/modprobe.d/surface-companion-dgpu.conf").exists()                 # rolled back
 
 

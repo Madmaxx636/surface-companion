@@ -138,7 +138,7 @@ def test_tour_walks_every_sidebar_page_and_ends(root, monkeypatch):
     w.tray = None
     w.start_tour()
     titles = [s["title"] for s in w.tour.steps]
-    assert titles[0] == "Overview" and "Simple or Advanced" in titles and "Come back any time" in titles
+    assert titles[0] == "Home" and "Simple or Advanced" in titles and "Come back any time" in titles
     assert "Surface Book" not in titles                          # not a Book
     for i in range(len(w.tour.steps)):
         w.tour.show_step(i)

@@ -39,7 +39,7 @@ def test_detect_family_from_id_like(root):
 
 
 def test_libwacom_rule():
-    assert not dist.libwacom_surface_ok(mkdistro("ubuntu", "debian", "26.04"))
+    assert dist.libwacom_surface_ok(mkdistro("ubuntu", "debian", "26.04"))     # fixed in libwacom-surface 2.20.0
     assert dist.libwacom_surface_ok(mkdistro("ubuntu", "debian", "24.04"))
     assert not dist.libwacom_surface_ok(mkdistro("debian", "debian", ""))      # testing/sid
     assert dist.libwacom_surface_ok(mkdistro("debian", "debian", "12"))
@@ -65,8 +65,10 @@ def test_repo_not_added_twice(root):
     assert [s.kind for s in plan.steps] == ["cmd"]
 
 
-def test_libwacom_skipped_on_ubuntu_2604(root):
+def test_libwacom_installs_on_ubuntu_2604_but_not_debian_testing(root):
     plan = planner.plan_install(["iptsd", "libwacom"], mkdev("Surface Pro 7"), mkdistro("ubuntu", "debian", "26.04"))
+    assert "libwacom-surface" in plan.steps[-1].argv          # fixed upstream in 2.20.0
+    plan = planner.plan_install(["iptsd", "libwacom"], mkdev("Surface Pro 7"), mkdistro("debian", "debian", ""))
     assert "libwacom-surface" not in plan.steps[-1].argv
     assert any("libwacom" in n.lower() for n in plan.notes)
 

@@ -1019,6 +1019,7 @@ def test_apply_fix_passes_options_to_the_fix_and_rejects_malformed_ones(root, mo
         f = real(fid)
         if fid == "virtualcam":
             monkeypatch.setattr(f, "apply", lambda ctx, log: got.append(dict(ctx.options)))
+            monkeypatch.setattr(f, "confirm", lambda ctx: True)      # the stand-in apply changes nothing
         return f
     monkeypatch.setattr(fixes_pkg, "get", get)
     World(monkeypatch, root)

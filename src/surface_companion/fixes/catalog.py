@@ -14,7 +14,7 @@ from .. import sysfs
 from ..device import REBOOT_PCI_MODELS, MARVELL_MODELS, INTEL_12TH, PINCTRL_ICELAKE, PINCTRL_TIGERLAKE
 from ..hw import bluetooth, camera as hwcamera, sleep as _sleep, wireless
 from ..pkg import planner as _planner
-from . import dgpu, general, memory, models, virtualcam
+from . import baseset, steam, dgpu, general, memory, models, virtualcam
 from . import bootloader
 from .base import Ctx, Fix, Log, is_managed, remove_managed, sh, write_managed
 
@@ -623,24 +623,46 @@ def _gnome_revert(ctx: Ctx, log: Log) -> None:
 THERMAL_DIR = "/etc/thermald"
 THERMAL_MANIFEST = THERMAL_DIR + "/.surface-companion"
 THERMAL_DROPIN = "/etc/systemd/system/thermald.service.d/50-surface-companion.conf"
-THERMAL_MODELS = [
-    ("Surface Laptop Go 2", "surface_laptop_go_2"), ("Surface Laptop Go", "surface_laptop_go_1"),
-    ("Surface Laptop 4", None), ("Surface Laptop", "surface_laptop_1"),
-    ("Surface Pro 7+", None), ("Surface Pro 7", "surface_pro_7"),
-]
+# Only models linux-surface has written a config for. Everything else is left to the limits in the machine's own
+# firmware, which current thermald reads by itself; a config tuned for other hardware throttles far too early.
+THERMAL_MODELS = {
+    "Surface Laptop": "surface_laptop_1", "Surface Laptop Go": "surface_laptop_go_1",
+    "Surface Laptop Go 2": "surface_laptop_go_2", "Surface Pro 5": "surface_pro_5", "Surface Pro 7": "surface_pro_7",
+    "Surface Laptop 4": "surface_laptop_4a",
+}
 
 
-def _thermal_dir(ctx: Ctx):
-    model = ctx.dev.model
-    for prefix, sub in THERMAL_MODELS:
-        if model.startswith(prefix):
-            return sub
-    return ""   # generic example at the top of contrib/thermald
+def _thermal_dir(ctx: Ctx) -> str | None:
+    """The folder under contrib/thermald for this exact model, or None when there is none."""
+    dev = ctx.dev
+    if dev.model == "Surface Pro" and dev.is_pro_4_or_5 and dev.sku.endswith(("_1796", "_1807")):
+        return "surface_pro_5"
+    for model, folder in THERMAL_MODELS.items():
+        if dev.model_in((model,)):
+            if model == "Surface Laptop 4" and dev.cpu_vendor != "amd":
+                return None
+            return folder
+    return None
+
+
+def _thermal_applies(ctx: Ctx) -> bool:
+    if sysfs.p(THERMAL_MANIFEST).exists():       # so one applied earlier, even wrongly, can still be undone
+        return ctx.dev.is_surface
+    return ctx.dev.is_surface and _thermal_dir(ctx) is not None and sysfs.have("thermald")
+
+
+def _thermal_note(ctx: Ctx) -> str:
+    if sysfs.p(THERMAL_MANIFEST).exists() and _thermal_dir(ctx) is None:
+        return ("This config was written for a different model and can slow your Surface down much earlier than "
+                "needed. Undo it to use your machine's own limits.")
+    return ""
 
 
 def _thermal_apply(ctx: Ctx, log: Log) -> None:
     sub = _thermal_dir(ctx)
-    base = RAW + "contrib/thermald/" + (sub + "/" if sub else "")
+    if sub is None:
+        raise RuntimeError("linux-surface has no thermald config for this model; its own firmware limits are used")
+    base = RAW + "contrib/thermald/" + sub + "/"
     saved = []
     sysfs.p(THERMAL_DIR).mkdir(parents=True, exist_ok=True)
     for name in ("thermal-conf.xml", "thermal-cpu-cdev-order.xml"):
@@ -920,10 +942,10 @@ def build() -> list[Fix]:
             applies=lambda c: surface(c) and _gnome(c),
             detect=_gnome_detect, apply=_gnome_apply, revert=_gnome_revert),
         Fix("thermald-config", "CPU throttles hard when hot",
-            "Installs the linux-surface thermald configuration for this model. Newer thermald may already do "
-            "the right thing from ACPI; try that first.",
+            "Installs the linux-surface thermald configuration written for this model, so the CPU slows gently "
+            "before the hardware slows it hard.",
             "Thermals", WIKI + "Thermald-setup-and-configuration", "optional",
-            applies=lambda c: surface(c) and c.dev.cpu_vendor == "intel" and sysfs.have("thermald"),
+            applies=_thermal_applies, note=_thermal_note,
             detect=_thermal_detect, apply=_thermal_apply, revert=_thermal_revert),
         Fix("fedora-default-kernel", "Fedora boots the wrong kernel after updates",
             "A Fedora kernel update can become the default and boot instead of the linux-surface kernel. The "
@@ -931,6 +953,39 @@ def build() -> list[Fix]:
             "Boot", general.WIKI_SETUP, "recommended",
             applies=lambda c: surface(c) and general.watchdog_applies(c),
             detect=general.watchdog_detect, apply=general.watchdog_apply, revert=general.watchdog_revert),
+        Fix("power-profiles", "Performance when plugged in, balanced on battery",
+            "Switches the power profile by itself when the charger is plugged in or pulled out, for every user and "
+            "desktop.", "Power", WIKI + "Supported-Devices-and-Features", "recommended",
+            applies=lambda c: surface(c) and baseset.profiles_applies(c), detect=baseset.profiles_detect,
+            apply=baseset.profiles_apply, revert=baseset.profiles_revert, preview=baseset.profiles_preview),
+        Fix("grub-default", "Start the Surface kernel by default",
+            "Keeps the newest linux-surface kernel first in the boot menu, so a distribution kernel update can't "
+            "take its place.", "Boot", general.WIKI_SETUP, "recommended",
+            applies=lambda c: surface(c) and baseset.grub_applies(c), detect=baseset.grub_detect,
+            apply=baseset.grub_apply, revert=baseset.grub_revert, preview=baseset.grub_preview),
+        Fix("platform-profile-driver", "Performance modes are switched off",
+            "A file on this computer stops the Surface performance-mode driver from loading. This takes that line "
+            "out (undo puts it back).", "Power", WIKI + "Supported-Devices-and-Features", "optional",
+            applies=lambda c: surface(c) and baseset.blocked_applies(c), detect=baseset.blocked_detect,
+            apply=baseset.blocked_apply, revert=baseset.blocked_revert),
+        Fix("book-modules", "Load the Surface Book detach and GPU drivers",
+            "Makes sure surface_aggregator, surface_dtx and surface_hotplug are loaded: detaching and the NVIDIA GPU "
+            "need them.", "Surface Book", general.WIKI_SETUP, "recommended",
+            applies=lambda c: surface(c) and baseset.book_applies(c), detect=baseset.book_detect,
+            apply=baseset.book_apply, revert=baseset.book_revert, note=baseset.book_note),
+        Fix("steam-nvidia", "Run Steam on the NVIDIA GPU",
+            "Starts Steam, and so every game in it, on the NVIDIA GPU without per-game launch options.", "Graphics",
+            steam.WIKI, "recommended", applies=lambda c: surface(c) and steam.system_applies(c),
+            detect=steam.system_detect, apply=steam.system_apply, revert=steam.system_revert,
+            preview=steam.system_preview),
+        Fix("steam-nvidia-login", "Keep Steam from starting on the wrong GPU at login",
+            "Steam's own start-at-login entry would skip the NVIDIA setting, so it is switched off.", "Graphics",
+            steam.WIKI, "recommended", applies=lambda c: surface(c) and steam.user_applies(c),
+            detect=steam.user_detect, apply=steam.user_apply, revert=steam.user_revert, scope="user"),
+        Fix("nvidia-working", "The NVIDIA driver is installed but not working",
+            "nvidia-smi can't use the GPU.", "Graphics", steam.WIKI, "advisory",
+            applies=lambda c: surface(c) and steam.broken_applies(c), detect=lambda c: "available",
+            note=steam.broken_note),
         Fix("base-packages", "CPU microcode and firmware packages",
             "The wiki asks every install to have the CPU microcode and linux-firmware packages for security "
             "and hardware fixes.",

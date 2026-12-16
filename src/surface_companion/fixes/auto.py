@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Callable
 
 from .. import sysfs
-from .base import Ctx
+from .base import Ctx, run_fix
 
 STATE_DIR = Path(os.environ.get("SC_STATE_DIR", "/var/lib/surface-companion"))
 LOCK_PATH = Path(os.environ.get("SC_RUN_DIR", "/run/surface-companion")) / "fixes.lock"
@@ -52,7 +52,8 @@ def _boot_id() -> str:
 
 def blank() -> dict:
     return {"enabled": True, "applied": [], "declined": [], "keep": [], "options": {}, "failures": {},
-            "history": [], "restart": [], "restart_boot": ""}
+            "history": [], "restart": [], "restart_boot": "",
+            "await_setup": False}    # a new install: change nothing until someone has been asked
 
 
 def load(path: Path) -> dict:
@@ -115,9 +116,17 @@ def record_manual_revert(path: Path, fid: str) -> None:
     save(path, st)
 
 
+def finish_setup(path: Path) -> None:
+    st = load(path)
+    st["await_setup"] = False
+    save(path, st)
+
+
 def set_enabled(path: Path, on: bool) -> None:
     st = load(path)
     st["enabled"] = bool(on)
+    if on:
+        st["await_setup"] = False
     save(path, st)
 
 
@@ -130,6 +139,20 @@ def set_keep(path: Path, fid: str, keep: bool) -> None:
     else:
         _drop(st["keep"], fid)
     save(path, st)
+
+
+def record_failure(path: Path, fid: str, title: str, msg: str) -> None:
+    st = load(path)
+    st["failures"][fid] = st["failures"].get(fid, 0) + 1
+    _event(st, fid, title, "held" if held(fid, st) else "failed", msg)
+    save(path, st)
+
+
+def failed(path: Path) -> dict[str, str]:
+    """{fix id: why} for fixes whose last attempt failed."""
+    st = load(path)
+    why = {e["id"]: e.get("msg", "") for e in st["history"] if e.get("event") in ("failed", "held")}
+    return {fid: why.get(fid, "") for fid in st["failures"]}
 
 
 def clear_failure(path: Path, fid: str) -> None:
@@ -174,7 +197,7 @@ def run(ctx: Ctx, scope: str, path: Path, log: Log, evaluate=None, get=None, con
     from . import conflict_for as _cf, evaluate as _ev, get as _get
     evaluate, get, conflict_for = evaluate or _ev, get or _get, conflict_for or _cf
     st = load(path)
-    if not (st["enabled"] if enabled is None else enabled):
+    if not (st["enabled"] if enabled is None else enabled) or st["await_setup"]:
         return []
     for k in keep_extra:
         if k not in st["declined"]:
@@ -190,7 +213,7 @@ def run(ctx: Ctx, scope: str, path: Path, log: Log, evaluate=None, get=None, con
         ctx.options = dict(opts)
         log(f"{'Repairing' if kind == 'repair' else 'Applying'}: {row['title']}")
         try:
-            get(fid).apply(ctx, log)
+            run_fix(get(fid), ctx, log)
         except Exception as e:  # noqa: BLE001 - one failing fix must not stop the others
             st["failures"][fid] = st["failures"].get(fid, 0) + 1
             event = "held" if held(fid, st) else "failed"

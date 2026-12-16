@@ -1,6 +1,7 @@
 """Hotfix catalogue."""
 from __future__ import annotations
 
+from .. import profiles
 from .base import Ctx, Fix
 from . import catalog
 
@@ -14,7 +15,7 @@ def evaluate(ctx: Ctx) -> list[dict]:
     fixes: dict[str, Fix] = {}
     for f in all_fixes():
         try:
-            if not f.applies(ctx):
+            if not profiles.allowed(f.id, ctx.dev) or not f.applies(ctx):
                 continue
             status = f.detect(ctx)
             level = "recommended" if (f.level == "optional" and f.recommend and f.recommend(ctx)) else f.level
