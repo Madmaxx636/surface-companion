@@ -66,6 +66,12 @@ def state() -> dict:
     return out
 
 
+def charge_limits() -> list[int]:
+    """The limit each battery that supports one has now."""
+    found = (sysfs.read_int(d / "charge_control_end_threshold") for d in _bats())
+    return [v for v in found if v is not None]
+
+
 def set_charge_limit(percent: int) -> None:
     """Set the limit on every battery that supports one."""
     targets = [d for d in _bats() if sysfs.p(d / "charge_control_end_threshold").exists()]

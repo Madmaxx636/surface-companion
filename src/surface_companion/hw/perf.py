@@ -5,6 +5,8 @@ ACPI platform_profile interface. Older linux-surface kernels expose a perf_mode 
 """
 from __future__ import annotations
 
+import re
+
 from .. import sysfs
 
 PLATFORM = "/sys/firmware/acpi/platform_profile"
@@ -35,7 +37,7 @@ def state() -> dict:
             raw = " ".join(LEGACY.values())
             source = "legacy"
     if cur is None:
-        return {"available": False}
+        return {"available": False, "blocked_by": blocked_by()}
     choices = sorted((raw or cur).split(), key=lambda c: ORDER.index(c) if c in ORDER else 99)
     return {
         "available": True,
@@ -44,6 +46,15 @@ def state() -> dict:
         "choices": [{"id": c, "label": LABELS.get(c, (c.title(), ""))[0], "hint": LABELS.get(c, ("", ""))[1]}
                     for c in choices],
     }
+
+
+def blocked_by() -> str | None:
+    """The modprobe file that stops the Surface performance-mode driver from loading, if one does."""
+    for folder in ("/etc/modprobe.d", "/run/modprobe.d", "/usr/lib/modprobe.d"):
+        for f in sysfs.glob(f"{folder}/*.conf"):
+            if re.search(r"^\s*blacklist\s+surface[_-]platform[_-]profile\s*$", sysfs.read(f, "") or "", re.M):
+                return str(f)
+    return None
 
 
 def set_profile(profile: str) -> None:

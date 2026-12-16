@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **No more repeated "reapplying" errors:** a saved setting that is already in place is left alone, and one your
+  computer can't take right now is kept for later and mentioned once. If a file on your computer is blocking the
+  performance-mode driver, the Performance page names it.
+
 ## 0.10.0
 
 - **One password, no more prompts:** a new switch under Software & Updates stops the app asking for your password

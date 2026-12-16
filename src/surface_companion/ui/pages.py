@@ -595,6 +595,10 @@ class PerformancePage(Page):
         ok = perf.get("available")
         self.profiles.setVisible(bool(ok))
         self.unavailable.setVisible(not ok)
+        if not ok and perf.get("blocked_by"):
+            self.unavailable.setText(f"Performance modes are switched off by a file on this computer: "
+                                     f"{perf['blocked_by']} blocks the driver. Delete that file and restart to get "
+                                     "them back. A mode you chose earlier is kept and applied then.")
         self.ac_note.setVisible(bool(ok) and (st.get("device") or {}).get("family") == "book" and st.get("on_ac") is False)
         if ok:
             ovs = st.get("overrides") or {}

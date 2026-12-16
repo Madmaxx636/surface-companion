@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 import tarfile
 import time
 from dataclasses import dataclass
@@ -35,6 +36,7 @@ class Settings:
     """Values re-applied at start and after resume, because firmware tends to reset them."""
     def __init__(self, path: Path | None = None):
         self.path = path or STATE_DIR / "settings.json"
+        self.unavailable: set[str] = set()     # saved settings already reported as waiting
         try:
             self.data = json.loads(self.path.read_text())
         except (OSError, ValueError):
@@ -75,19 +77,63 @@ class Settings:
                     pass
 
     def reapply(self) -> list[str]:
+        """Put saved settings back, only where needed. Returns real failures.
+
+        A setting that is already in place is left alone. One this machine cannot take at the moment (a driver that
+        is not loaded, a GPU that has gone) is kept for later and mentioned once, not reported as an error each time.
+        """
         errors = []
         if getattr(self, "auto", None):
             self.auto._last = None            # power source may have changed while asleep
             self.auto.tick()
-        steps = [("profile", perf.set_profile), ("mem_sleep", sleep.set_mem_sleep),
-                 ("charge_limit", battery.set_charge_limit), ("dgpu_always_on", book.set_dgpu_power)]
-        for key, fn in steps:
-            if key in self.data:
-                try:
-                    fn(self.data[key])
-                except Exception as e:  # noqa: BLE001
-                    errors.append(f"{key}: {e}")
+        steps = [("profile", _profile_now, perf.set_profile), ("mem_sleep", _mem_sleep_now, sleep.set_mem_sleep),
+                 ("charge_limit", _charge_limit_now, battery.set_charge_limit),
+                 ("dgpu_always_on", _dgpu_now, book.set_dgpu_power)]
+        for key, now, apply in steps:
+            if key not in self.data:
+                continue
+            want = self.data[key]
+            try:
+                have = now(want)
+                if have is None:
+                    if key not in self.unavailable:
+                        self.unavailable.add(key)
+                        sys.stderr.write(f"saved setting {key!r} is waiting: this machine can't take it right now\n")
+                    continue
+                self.unavailable.discard(key)
+                if have == want:
+                    continue
+                apply(want)
+                if now(want) != want:
+                    errors.append(f"{key}: was written but did not change")
+            except Exception as e:  # noqa: BLE001
+                errors.append(f"{key}: {e}")
         return errors
+
+
+# What each saved setting is now. None means the machine cannot take the wanted value at the moment.
+
+def _profile_now(want):
+    st = perf.state()
+    if not st["available"] or want not in [c["id"] for c in st["choices"]]:
+        return None
+    return st["current"]
+
+
+def _mem_sleep_now(want):
+    st = sleep.state()["mem_sleep"]
+    return st["current"] if want in st["modes"] else None
+
+
+def _charge_limit_now(want):
+    limits = set(battery.charge_limits())
+    if not limits:
+        return None
+    return limits.pop() if len(limits) == 1 else -1          # batteries that disagree need writing
+
+
+def _dgpu_now(want):
+    return book.dgpu_always_on()
 
 
 class _TTL:

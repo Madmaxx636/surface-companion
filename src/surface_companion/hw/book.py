@@ -121,6 +121,15 @@ def detach(force: bool = False) -> None:
         os.close(fd)
 
 
+def dgpu_always_on() -> bool | None:
+    """Whether the discrete GPU is kept powered; None when there is no GPU (base detached, or none)."""
+    g = dgpu()
+    if not g:
+        return None
+    control = sysfs.read(f"/sys/bus/pci/devices/{g['address']}/power/control")
+    return None if control is None else control == "on"
+
+
 def set_dgpu_power(always_on: bool) -> None:
     g = dgpu()
     if not g:
