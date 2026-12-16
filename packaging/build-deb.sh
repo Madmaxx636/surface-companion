@@ -46,6 +46,7 @@ f data/org.surfacecompanion.Daemon.conf usr/share/dbus-1/system.d/org.surfacecom
 f data/org.surfacecompanion.Daemon.service usr/share/dbus-1/system-services/org.surfacecompanion.Daemon.service
 f data/surface-companion.service usr/lib/systemd/system/surface-companion.service
 f data/surface-companion-repair.service usr/lib/systemd/system/surface-companion-repair.service
+f data/surface-companion-watch.service usr/lib/systemd/system/surface-companion-watch.service
 f data/hooks/apt-80surface-companion etc/apt/apt.conf.d/80surface-companion
 f data/surface-companion.desktop usr/share/applications/surface-companion.desktop
 f data/surface-companion-autostart.desktop etc/xdg/autostart/surface-companion.desktop
@@ -137,6 +138,8 @@ if [ "$1" = configure ]; then
         systemctl enable surface-companion.service || true
         systemctl restart surface-companion.service || true
         systemctl enable --now surface-companion-update.timer || true
+        systemctl enable surface-companion-watch.service || true
+        systemctl restart surface-companion-watch.service || true
     fi
 fi
 exit 0
@@ -148,6 +151,7 @@ if [ "$1" = remove ] || [ "$1" = deconfigure ]; then
     if [ -d /run/systemd/system ]; then
         systemctl disable --now surface-companion.service 2>/dev/null || true
         systemctl disable --now surface-companion-update.timer 2>/dev/null || true
+        systemctl disable --now surface-companion-watch.service 2>/dev/null || true
     fi
 fi
 exit 0

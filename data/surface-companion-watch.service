@@ -1,0 +1,12 @@
+[Unit]
+Description=Surface Companion: warn when the NVIDIA GPU disconnects
+Documentation=https://github.com/Madmaxx636/surface-companion
+
+[Service]
+ExecStart=/usr/bin/surface-companiond --watch
+Restart=on-failure
+RestartSec=10
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

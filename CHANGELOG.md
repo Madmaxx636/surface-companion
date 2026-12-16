@@ -18,6 +18,8 @@
   AUR helper, and Arch's newer cards now get the packages that exist. Steam starts on the NVIDIA GPU without launch
   options. If `nvidia-smi` finds no GPU, the Fixes page says which driver has it.
 - **Fixed:** runtime power management is no longer offered for the Surface Book 2's Pascal GPU.
+- **GPU disconnect warning:** if the NVIDIA GPU drops off the bus (a loose Surface Book base), a notification tells
+  you to save and reboot.
 
 ## 0.10.0
 

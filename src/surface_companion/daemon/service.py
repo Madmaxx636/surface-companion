@@ -201,9 +201,14 @@ def main(argv=None):
                     help="print programs using the discrete GPU; exit 1 if there are any (used by the detach handler)")
     ap.add_argument("--repair", action="store_true",
                     help="apply and repair fixes once, then exit (run by surface-companion-repair.service after updates)")
+    ap.add_argument("--watch", action="store_true",
+                    help="warn when the NVIDIA GPU disconnects (run by surface-companion-watch.service)")
     ap.add_argument("--update", action="store_true",
                     help="install updates once if turned on, then exit (run by surface-companion-update.service)")
     a = ap.parse_args(argv)
+    if a.watch:
+        from .. import watcher
+        return watcher.run()
     if a.update:
         from .. import updates
         from ..fixes import auto
@@ -224,4 +229,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
