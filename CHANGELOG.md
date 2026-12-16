@@ -29,7 +29,7 @@ hardware yet. See [the hardware checklist](docs/HARDWARE-TESTS.md).
 - **App store listing:** the package now describes itself to Discover and GNOME Software. Updates through them are
   not available yet: the update repository still has to be published.
 - **Graphics chip per app:** games and game launchers start on the NVIDIA GPU, everything else on Intel, and you can
-  change any app on the Tuning page. It applies the next time the app is started.
+  change any app on the Cores & graphics page. It applies the next time the app is started.
 - **Processor cores:** turn cores or their second threads off and on, and see how busy each thread is.
 - **Stutter recorder:** record while you play and get what was holding the machine back.
 - **Cores & graphics page:** each core's speed, power limits, and the NVIDIA GPU's clock, temperature, power and
