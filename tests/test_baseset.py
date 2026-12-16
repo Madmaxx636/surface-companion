@@ -49,3 +49,15 @@ def test_a_new_install_changes_nothing_until_setup(tmp_path):
     assert auto.run(ctx(), "system", path, quiet, evaluate=lambda c: [1 / 0]) == []
     auto.finish_setup(path)
     assert not auto.load(path)["await_setup"]
+
+
+def test_thermal_fix_is_offered_and_undoable_where_it_should_be(root, monkeypatch):
+    """Through the real fix list: an exception in its checks would only show as "unknown"."""
+    from surface_companion import fixes
+    monkeypatch.setattr(sysfs, "have", lambda c: c == "thermald")
+    rows = {r["id"]: r for r in fixes.evaluate(ctx("Surface Pro 7"))}
+    assert rows["thermald-config"]["status"] == "available"
+    assert "thermald-config" not in {r["id"] for r in fixes.evaluate(ctx("Surface Laptop 3"))}
+    put(root, catalog.THERMAL_MANIFEST, "thermal-conf.xml\n")           # applied earlier, wrongly
+    row = {r["id"]: r for r in fixes.evaluate(ctx("Surface Laptop 3"))}["thermald-config"]
+    assert row["status"] == "applied" and row["revertable"] and "different model" in row["note"]

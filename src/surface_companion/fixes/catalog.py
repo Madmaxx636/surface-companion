@@ -647,8 +647,8 @@ def _thermal_dir(ctx: Ctx) -> str | None:
 
 def _thermal_applies(ctx: Ctx) -> bool:
     if sysfs.p(THERMAL_MANIFEST).exists():       # so one applied earlier, even wrongly, can still be undone
-        return surface(ctx)
-    return surface(ctx) and _thermal_dir(ctx) is not None and sysfs.have("thermald")
+        return ctx.dev.is_surface
+    return ctx.dev.is_surface and _thermal_dir(ctx) is not None and sysfs.have("thermald")
 
 
 def _thermal_note(ctx: Ctx) -> str:
