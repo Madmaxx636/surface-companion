@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.11.0
+
+The NVIDIA, Surface Book, Fedora and Arch parts are covered by automated tests but have not been run on real
+hardware yet. See [the hardware checklist](docs/HARDWARE-TESTS.md).
 
 - **No more repeated "reapplying" errors:** a saved setting that is already in place is left alone, and one your
   computer can't take right now is kept for later and mentioned once. If a file on your computer is blocking the
@@ -23,8 +26,8 @@
 - **Tidier window:** seven sidebar entries instead of eleven, with related pages as tabs. The Home page shows what
   needs attention first, and fixes already applied take one line each.
 - **Lighter in the tray:** the app checks the hardware four times less often while its window is closed.
-- **Updates from the app store:** once the update repository is published, installing the package keeps the app
-  updated through Discover or GNOME Software (Ubuntu, Kubuntu and Debian).
+- **App store listing:** the package now describes itself to Discover and GNOME Software. Updates through them are
+  not available yet: the update repository still has to be published.
 - **Graphics chip per app:** games and game launchers start on the NVIDIA GPU, everything else on Intel, and you can
   change any app on the Tuning page. It applies the next time the app is started.
 - **Processor cores:** turn cores or their second threads off and on, and see how busy each thread is.
