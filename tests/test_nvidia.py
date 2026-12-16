@@ -90,13 +90,17 @@ def test_debian_needs_non_free(gpu, monkeypatch):
 def test_arch_uses_dkms(gpu, monkeypatch):
     fake_run(monkeypatch)
     p = nvidia.plan(book(), distro("arch"))
-    assert p["steps"][-1]["argv"] == ["pacman", "-S", "--needed", "--noconfirm", "nvidia-dkms", "nvidia-utils"]
+    assert p["steps"][-1]["argv"] == ["pacman", "-S", "--needed", "--noconfirm", "nvidia-open-dkms", "nvidia-utils"]
 
 
-def test_fedora_is_explained_not_automated(gpu, monkeypatch):
+def test_fedora_adds_rpm_fusion_then_the_branch_for_the_gpu(gpu, monkeypatch):
     fake_run(monkeypatch)
-    p = nvidia.plan(book(), distro("fedora", "fedora"))
-    assert p["blockers"] and "RPM Fusion" in p["blockers"][0] and not p["steps"]
+    set_gpu_id(gpu, "0x1c8d")
+    d = distro("fedora", "fedora")
+    d.version = "44"
+    p = nvidia.plan(book("Surface Book 2"), d)
+    assert "rpmfusion-nonfree-release-44.noarch.rpm" in p["steps"][0]["describe"]
+    assert {"akmod-nvidia-580xx", "xorg-x11-drv-nvidia-580xx-cuda"} <= set(p["steps"][1]["argv"])
 
 
 def test_no_gpu_or_already_loaded_or_immutable_are_blocked(root, monkeypatch):
@@ -125,7 +129,7 @@ def test_daemon_refuses_noninteractive_install_when_secure_boot_is_on(gpu, monke
     monkeypatch.setattr(actions, "get_distro", lambda: distro("debian", "ubuntu", "Ubuntu 26.04"))
     act = actions.build(actions.Settings(path=gpu / "s.json"))["install_nvidia"]
     assert act.polkit == actions.POLKIT_ADMIN and act.job
-    with pytest.raises(RuntimeError, match="Secure Boot is on"):
+    with pytest.raises(RuntimeError, match="has to run in a terminal"):
         act.fn({}, lambda l: None)
 
 
@@ -205,9 +209,9 @@ def test_arch_pascal_points_to_the_aur_instead_of_a_pacman_step_that_would_fail(
     assert not p["steps"] and len(p["blockers"]) == 1
     msg = p["blockers"][0]
     assert "AUR" in msg and "nvidia-580xx-dkms" in msg and "nvidia-580xx-utils" in msg
-    set_gpu_id(gpu, "0x2191")                                           # Turing on Arch is unchanged
+    set_gpu_id(gpu, "0x2191")                                           # Turing: the open modules
     p = nvidia.plan(book("Surface Book 3"), distro("arch"))
-    assert p["steps"][-1]["argv"][-2:] == ["nvidia-dkms", "nvidia-utils"]
+    assert p["steps"][-1]["argv"][-2:] == ["nvidia-open-dkms", "nvidia-utils"]
 
 
 def test_debian_pascal_is_blocked_when_the_distro_driver_is_newer_than_580(gpu, monkeypatch):

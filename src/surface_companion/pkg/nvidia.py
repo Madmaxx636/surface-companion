@@ -119,21 +119,42 @@ def plan(dev: Device, d: dist.Distro) -> dict:
                 p.blockers.append("Debian's NVIDIA driver is in the 'non-free' section, which isn't enabled here. "
                                   "Enable contrib and non-free in your apt sources, run apt update, then try again.")
         elif d.family == "arch" and legacy:
-            # nvidia-580xx-* live only in the AUR (not in the official repositories), so pacman cannot install them
-            p.blockers.append(f"Arch only packages the newest NVIDIA driver, which no longer supports this GPU. The "
-                              f"{LEGACY_BRANCH} branch is in the AUR: install nvidia-{LEGACY_BRANCH}xx-dkms and "
-                              f"nvidia-{LEGACY_BRANCH}xx-utils with your AUR helper (for example "
-                              f"yay -S nvidia-{LEGACY_BRANCH}xx-dkms nvidia-{LEGACY_BRANCH}xx-utils), then restart.")
+            # nvidia-580xx-* live only in the AUR, so an AUR helper has to build them, as the person and not as root
+            helper = next((h for h in ("paru", "yay") if sysfs.have(h)), None)
+            pkgs = [f"nvidia-{LEGACY_BRANCH}xx-dkms", f"nvidia-{LEGACY_BRANCH}xx-utils"]
+            if helper:
+                p.steps.append(Step("Install the NVIDIA driver from the AUR", "cmd",
+                                    argv=[helper, "-S", "--needed", *pkgs], as_user=True))
+                notes.append("This runs in a terminal so you can look over the AUR build files it shows you.")
+            else:
+                p.blockers.append(f"Arch only packages the newest NVIDIA driver, which no longer supports this GPU. The "
+                                  f"{LEGACY_BRANCH} branch is in the AUR: install an AUR helper (paru or yay) and try "
+                                  f"again, or install {' and '.join(pkgs)} yourself.")
         elif d.family == "arch":
             p.steps.append(Step("Install the NVIDIA driver (DKMS build for your kernel)", "cmd",
-                                argv=["pacman", "-S", "--needed", "--noconfirm", "nvidia-dkms", "nvidia-utils"]))
+                                argv=["pacman", "-S", "--needed", "--noconfirm", "nvidia-open-dkms", "nvidia-utils"]))
         elif d.family == "fedora":
-            p.blockers.append("Fedora's NVIDIA driver comes from RPM Fusion, a third-party repository this app won't add "
-                              "for you. Follow rpmfusion.org/Howto/NVIDIA (install akmod-nvidia), then restart.")
+            if not d.version.isdigit():
+                p.blockers.append("Couldn't tell which Fedora release this is, so RPM Fusion can't be added safely.")
+            else:
+                if not sysfs.glob("/etc/yum.repos.d/rpmfusion-nonfree*.repo"):
+                    url = "https://mirrors.rpmfusion.org/{0}/fedora/rpmfusion-{0}-release-" + d.version + ".noarch.rpm"
+                    p.steps.append(Step("Add the RPM Fusion repositories (third party)", "cmd",
+                                        argv=["dnf", "install", "-y", url.format("free"), url.format("nonfree")]))
+                suffix = f"-{LEGACY_BRANCH}xx" if legacy else ""
+                p.steps.append(Step("Install the NVIDIA driver (built for your kernel by akmods)", "cmd",
+                                    argv=["dnf", "install", "-y", "kernel-surface-devel", f"akmod-nvidia{suffix}",
+                                          f"xorg-x11-drv-nvidia{suffix}-cuda"]))
+                if sb:
+                    p.steps.append(Step("Make a signing key for the driver", "cmd", argv=["kmodgenca", "-a"]))
+                    p.steps.append(Step("Enrol the key (choose a password; you type it once more at restart)", "cmd",
+                                        argv=["mokutil", "--import", "/etc/pki/akmods/certs/public_key.der"]))
+                notes.append("RPM Fusion is a third-party repository that Fedora doesn't support; it is where Fedora's "
+                             "NVIDIA driver comes from.")
         else:
             p.blockers.append("Automatic NVIDIA driver setup isn't available for this distribution.")
     p.reboot = True
-    interactive = False
+    interactive = any(s.as_user for s in p.steps)
     if sb and not p.blockers:
         interactive = True
         notes.append("Secure Boot is on. The driver module has to be signed and your key enrolled, and the installer "
@@ -152,5 +173,5 @@ def terminal_script(steps: list[dict]) -> str:
     lines = ["set -e"]
     for s in steps:
         if s["kind"] == "cmd":
-            lines.append("sudo " + " ".join(shlex.quote(a) for a in s["argv"]))
+            lines.append(("" if s.get("as_user") else "sudo ") + " ".join(shlex.quote(a) for a in s["argv"]))
     return "\n".join(lines)

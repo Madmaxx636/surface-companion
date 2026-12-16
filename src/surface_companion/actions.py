@@ -492,7 +492,8 @@ def build(settings: Settings) -> dict[str, Action]:
         if pl["blockers"]:
             raise RuntimeError(" ".join(pl["blockers"]))
         if pl["interactive"]:
-            raise RuntimeError("Secure Boot is on, so this has to run in a terminal where you can answer the key prompts.")
+            raise RuntimeError("This has to run in a terminal where you can answer the installer's questions (Secure Boot "
+                               "keys or an AUR build).")
         steps = [planner.Step(s["title"], s["kind"], argv=s["argv"]) for s in pl["steps"]]
         if not planner.run_plan(planner.Plan(steps=steps), log):
             raise RuntimeError("Installing the NVIDIA driver did not complete")

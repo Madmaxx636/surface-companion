@@ -88,7 +88,7 @@ def summarize(data: dict) -> dict:
     rec = [f for f in fixes if f["level"] == "recommended" and f["status"] == "available"]
     opt = [f for f in fixes if f["level"] != "recommended" and f["status"] == "available" and f["level"] != "advisory"]
     return {"dev": dev, "system": system, "kernel": kn, "verdict": verdict, "features": feats,
-            "recommended_fixes": rec, "optional_fixes": opt, "updates": ups["updates"], "warnings": ups["warnings"],
+            "recommended_fixes": rec, "optional_fixes": opt, "updates": ups["updates"], "warnings": ups["warnings"], "book": st.get("book") or {},
             "distro": sw.get("distro", {}), "assessment": sw.get("assessment", {"level": "supported", "reasons": []}),
             "components": sw.get("components", []), "battery": bat, "memory_mb": (st.get("clocks") or {}).get("memory", {}).get("total_mb")}
 
@@ -118,6 +118,11 @@ def setup_items(summary: dict) -> list[dict]:
             items.append({"id": "install", "title": "Install the Surface kernel, touch support and tools",
                           "why": ", ".join(comps[i].get("title", i) for i in ids) + ".",
                           "action": "install", "args": {"ids": ids, "accept_unsupported": False}})
+    gpu = (s.get("book") or {}).get("dgpu")
+    if can and gpu and gpu.get("driver") != "nvidia":
+        items.append({"id": "nvidia", "title": "Install the NVIDIA driver",
+                      "why": "For the separate graphics chip. You see the exact packages before anything is installed.",
+                      "action": "nvidia", "args": {}})
     if can and s["updates"]:
         items.append({"id": "update", "title": f"Update {len(s['updates'])} Surface package"
                       + ("s" if len(s["updates"]) != 1 else ""),
@@ -456,6 +461,9 @@ class WelcomeWizard(QDialog):
                 if answer == "skip":
                     continue
                 everything = answer == "all"
+            if it["action"] == "nvidia":
+                self.win.install_nvidia()          # has its own confirmation, and a terminal when it must ask things
+                continue
             self.win.run_job(it["title"], it["action"], it["args"], lambda ok, m, it=it: results.append((it, ok, m)))
             if results and not results[-1][1]:       # a failed step may be needed by the next one
                 break

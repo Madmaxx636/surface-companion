@@ -120,3 +120,37 @@ def blocked_revert(c: Ctx, log: Log) -> None:
     if sysfs.have("update-initramfs"):
         sh(["update-initramfs", "-u"], log, 900)
     log(f"put the line back in {path}; restart to finish")
+
+
+# ------------------------------------------------------------------ Surface Book: the modules detaching needs
+
+BOOK_MODULES = ("surface_aggregator", "surface_dtx", "surface_hotplug")
+BOOK_MODULES_CONF = "/etc/modules-load.d/surface-companion-book.conf"
+
+
+def modules_loaded() -> dict[str, bool]:
+    return {m: sysfs.p(f"/sys/module/{m}").exists() for m in BOOK_MODULES}
+
+
+def book_applies(c: Ctx) -> bool:
+    return c.dev.surface_kernel and c.dev.model_in(("Surface Book 2", "Surface Book 3"))
+
+
+def book_detect(c: Ctx) -> str:
+    return "applied" if all(modules_loaded().values()) else "available"
+
+
+def book_note(c: Ctx) -> str:
+    missing = [m for m, there in modules_loaded().items() if not there]
+    return f"Not loaded now: {', '.join(missing)}." if missing else ""
+
+
+def book_apply(c: Ctx, log: Log) -> None:
+    write_managed(BOOK_MODULES_CONF, "".join(m + "\n" for m in BOOK_MODULES))
+    for m in BOOK_MODULES:
+        sh(["modprobe", m], log)
+
+
+def book_revert(c: Ctx, log: Log) -> None:
+    remove_managed(BOOK_MODULES_CONF)
+    log("removed; the modules stay loaded until a restart")

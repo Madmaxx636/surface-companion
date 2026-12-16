@@ -14,7 +14,7 @@ from .. import sysfs
 from ..device import REBOOT_PCI_MODELS, MARVELL_MODELS, INTEL_12TH, PINCTRL_ICELAKE, PINCTRL_TIGERLAKE
 from ..hw import bluetooth, camera as hwcamera, sleep as _sleep, wireless
 from ..pkg import planner as _planner
-from . import baseset, dgpu, general, memory, models, virtualcam
+from . import baseset, steam, dgpu, general, memory, models, virtualcam
 from . import bootloader
 from .base import Ctx, Fix, Log, is_managed, remove_managed, sh, write_managed
 
@@ -968,6 +968,24 @@ def build() -> list[Fix]:
             "out (undo puts it back).", "Power", WIKI + "Supported-Devices-and-Features", "optional",
             applies=lambda c: surface(c) and baseset.blocked_applies(c), detect=baseset.blocked_detect,
             apply=baseset.blocked_apply, revert=baseset.blocked_revert),
+        Fix("book-modules", "Load the Surface Book detach and GPU drivers",
+            "Makes sure surface_aggregator, surface_dtx and surface_hotplug are loaded: detaching and the NVIDIA GPU "
+            "need them.", "Surface Book", general.WIKI_SETUP, "recommended",
+            applies=lambda c: surface(c) and baseset.book_applies(c), detect=baseset.book_detect,
+            apply=baseset.book_apply, revert=baseset.book_revert, note=baseset.book_note),
+        Fix("steam-nvidia", "Run Steam on the NVIDIA GPU",
+            "Starts Steam, and so every game in it, on the NVIDIA GPU without per-game launch options.", "Graphics",
+            steam.WIKI, "recommended", applies=lambda c: surface(c) and steam.system_applies(c),
+            detect=steam.system_detect, apply=steam.system_apply, revert=steam.system_revert,
+            preview=steam.system_preview),
+        Fix("steam-nvidia-login", "Keep Steam from starting on the wrong GPU at login",
+            "Steam's own start-at-login entry would skip the NVIDIA setting, so it is switched off.", "Graphics",
+            steam.WIKI, "recommended", applies=lambda c: surface(c) and steam.user_applies(c),
+            detect=steam.user_detect, apply=steam.user_apply, revert=steam.user_revert, scope="user"),
+        Fix("nvidia-working", "The NVIDIA driver is installed but not working",
+            "nvidia-smi can't use the GPU.", "Graphics", steam.WIKI, "advisory",
+            applies=lambda c: surface(c) and steam.broken_applies(c), detect=lambda c: "available",
+            note=steam.broken_note),
         Fix("base-packages", "CPU microcode and firmware packages",
             "The wiki asks every install to have the CPU microcode and linux-firmware packages for security "
             "and hardware fixes.",

@@ -30,6 +30,7 @@ class Step:
     content: str = ""
     url: str = ""
     mode: int = 0o644
+    as_user: bool = False           # must run as the person, not root (AUR helpers refuse root)
 
     def describe(self) -> str:
         if self.kind == "cmd":

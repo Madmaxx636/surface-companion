@@ -440,8 +440,8 @@ class MainWindow(QMainWindow):
                 return
             detail = "\n".join(f"• {s['title']}\n    {s['describe']}" for s in pl["steps"])
             detail += "\n\n" + "\n".join(pl["notes"]) + "\n\nThings to know:\n" + "\n".join("• " + r for r in pl["risks"])
-            where = ("It will open a terminal, because Secure Boot needs you to answer prompts."
-                     if pl["interactive"] else "You'll be asked for your administrator password.")
+            where = ("It will open a terminal, because the installer has questions only you can answer."
+                     if pl["interactive"] else "It runs inside the app.")
             if not confirm(self, "Install the NVIDIA driver?",
                            "This installs NVIDIA's own graphics driver for the discrete GPU.", detail + "\n\n" + where,
                            "Install"):

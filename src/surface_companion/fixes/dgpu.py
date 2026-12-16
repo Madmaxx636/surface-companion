@@ -6,7 +6,7 @@ import re
 
 from .. import sysfs
 from ..hw import book
-from ..pkg import planner
+from ..pkg import nvidia, planner
 from . import models
 from .base import Ctx, Log, is_managed, remove_managed, sh, write_managed
 
@@ -64,8 +64,19 @@ def _pm_udev_files() -> list[str]:
                        lambda t: "0x10de" in t and 'ATTR{power/control}="auto"' in t)
 
 
+PM_MODELS = ("Surface Book 2", "Surface Book 3", "Surface Laptop Studio 2")
+
+
 def pm_applies(c: Ctx) -> bool:
-    return c.dev.model_in(BOOKS) and models.module_present("nvidia") and book.dgpu() is not None
+    """Turing and newer only: Pascal (the Surface Book 2's GTX 1050/1060) never gets runtime D3."""
+    if not (c.dev.model_in(PM_MODELS) and models.module_present("nvidia")):
+        return False
+    g = book.dgpu()
+    if g is None:
+        return False
+    if is_managed(PM_MODPROBE):                  # one set up earlier can still be undone
+        return True
+    return not nvidia.pre_turing(c.dev, g)
 
 
 def pm_detect(c: Ctx) -> str:

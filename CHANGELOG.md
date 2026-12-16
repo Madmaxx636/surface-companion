@@ -13,6 +13,11 @@
 - **Fixed: wrong thermal config.** Surface Laptop 3 and 5 were given the Laptop 1's thermald settings, which slow
   the CPU from about 50 °C. A config is now offered only for the model it was written for; if you applied it, undo
   "CPU throttles hard when hot" on the Fixes page.
+- **Surface Book:** setup installs the detach daemon and makes sure its three kernel modules load.
+- **NVIDIA:** setup offers the driver. Fedora adds RPM Fusion (you approve it), Arch builds the 580 driver with your
+  AUR helper, and Arch's newer cards now get the packages that exist. Steam starts on the NVIDIA GPU without launch
+  options. If `nvidia-smi` finds no GPU, the Fixes page says which driver has it.
+- **Fixed:** runtime power management is no longer offered for the Surface Book 2's Pascal GPU.
 
 ## 0.10.0
 
