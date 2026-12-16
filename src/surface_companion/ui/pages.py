@@ -1215,7 +1215,7 @@ class FixesPage(Page):
                 w.deleteLater()
         hidden = 0
         if not self.win.advanced:
-            shown = [f for f in fx if f["level"] == "recommended" or f["status"] == "applied"]
+            shown = [f for f in fx if f["level"] == "recommended" or f["status"] == "applied" or f.get("failed")]
             hidden = len(fx) - len(shown)
             fx_all, fx = fx, shown
         self.hidden_note.setVisible(bool(hidden))
@@ -1230,13 +1230,19 @@ class FixesPage(Page):
             applied = f["status"] == "applied"
             if f["status"] == "conflict":
                 head.addWidget(Pill("Conflicts", "warn"))
+            elif f.get("failed"):
+                head.addWidget(Pill("Failed", "bad"))
             elif f["level"] != "advisory":
+                if not applied:
+                    head.addWidget(Pill("Not applied", "muted"))
                 head.addWidget(Pill("Applied" if applied else LEVEL[f["level"]][0],
                                     "good" if applied else LEVEL[f["level"]][1]))
             else:
                 head.addWidget(Pill("Info", "warn"))
             c.add_layout(head)
             c.add(label(f["summary"], "muted"))
+            if f.get("failed"):
+                c.add(label(f"Last attempt: {f['failed']}"))
             if f.get("note"):
                 c.add(label(f["note"]))
             if f["steps"]:

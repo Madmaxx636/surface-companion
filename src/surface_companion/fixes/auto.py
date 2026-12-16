@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Callable
 
 from .. import sysfs
-from .base import Ctx
+from .base import Ctx, run_fix
 
 STATE_DIR = Path(os.environ.get("SC_STATE_DIR", "/var/lib/surface-companion"))
 LOCK_PATH = Path(os.environ.get("SC_RUN_DIR", "/run/surface-companion")) / "fixes.lock"
@@ -132,6 +132,20 @@ def set_keep(path: Path, fid: str, keep: bool) -> None:
     save(path, st)
 
 
+def record_failure(path: Path, fid: str, title: str, msg: str) -> None:
+    st = load(path)
+    st["failures"][fid] = st["failures"].get(fid, 0) + 1
+    _event(st, fid, title, "held" if held(fid, st) else "failed", msg)
+    save(path, st)
+
+
+def failed(path: Path) -> dict[str, str]:
+    """{fix id: why} for fixes whose last attempt failed."""
+    st = load(path)
+    why = {e["id"]: e.get("msg", "") for e in st["history"] if e.get("event") in ("failed", "held")}
+    return {fid: why.get(fid, "") for fid in st["failures"]}
+
+
 def clear_failure(path: Path, fid: str) -> None:
     st = load(path)
     st["failures"].pop(fid, None)
@@ -190,7 +204,7 @@ def run(ctx: Ctx, scope: str, path: Path, log: Log, evaluate=None, get=None, con
         ctx.options = dict(opts)
         log(f"{'Repairing' if kind == 'repair' else 'Applying'}: {row['title']}")
         try:
-            get(fid).apply(ctx, log)
+            run_fix(get(fid), ctx, log)
         except Exception as e:  # noqa: BLE001 - one failing fix must not stop the others
             st["failures"][fid] = st["failures"].get(fid, 0) + 1
             event = "held" if held(fid, st) else "failed"

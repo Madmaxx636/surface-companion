@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QP
                              QStackedWidget, QVBoxLayout, QWidget)
 
 from . import prefs, theme
-from .dialogs import confirm
+from .dialogs import ask_step, confirm, notify
 from .widgets import Card, Pill, Row, button, label
 
 SCAN_STEPS = [
@@ -416,8 +416,18 @@ class WelcomeWizard(QDialog):
             c.add(label(it["why"], "muted"))
             self.setup_body.addWidget(c)
             self.checks.append((cb, it))
-        self.setup_body.addWidget(label("Each step asks for your password once. You'll see exactly what runs.", "muted"))
+        self.setup_body.addWidget(label("You're asked before each step, or choose “Apply all”. Everything done is "
+                                        "written to a log.", "muted"))
+        self.setup_body.addWidget(button("Preview without changing anything", "link", self._preview))
         self.setup_body.addStretch(1)
+
+    def _preview(self):
+        todo = [it for cb, it in self.checks if cb.isChecked()]
+        args = {"fixes": [it["args"]["id"] for it in todo if it["action"] == "apply_fix"],
+                "components": [i for it in todo if it["action"] == "install" for i in it["args"]["ids"]]}
+        others = [f"Would run: {it['title']}" for it in todo if it["action"] not in ("apply_fix", "install")]
+        self.b.call("dry_run", args, ok=lambda lines: notify(self, "Preview", "\n".join(others + lines)),
+                    err=lambda m: notify(self, "Preview", m))
 
     def _refresh_setup_button(self, *_):
         if self.stack.currentIndex() != 3:
@@ -431,24 +441,20 @@ class WelcomeWizard(QDialog):
             self._go(4)
             self._fill_done([])
             return
-        if not confirm(self, "Set up now?", "This will:\n\n" + "\n".join("• " + it["title"] for it in todo),
-                       "You'll be asked for your administrator password.", "Set up"):
-            return
-        results = []
-
-        def step(i):
-            if i >= len(todo):
-                self._fill_done(results)
-                self._go(4)
-                return
-            it = todo[i]
+        results, everything = [], False
+        for it in todo:
+            if not everything:
+                answer = ask_step(self, it["title"], it["why"])
+                if answer == "stop":
+                    break
+                if answer == "skip":
+                    continue
+                everything = answer == "all"
             self.win.run_job(it["title"], it["action"], it["args"], lambda ok, m, it=it: results.append((it, ok, m)))
-            if results and not results[-1][1]:
-                self._fill_done(results)
-                self._go(4)
-                return
-            step(i + 1)
-        step(0)
+            if results and not results[-1][1]:       # a failed step may be needed by the next one
+                break
+        self._fill_done(results)
+        self._go(4)
 
     def _fill_done(self, results):
         if not results:

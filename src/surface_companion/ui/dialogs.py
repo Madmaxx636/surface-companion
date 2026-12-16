@@ -71,6 +71,23 @@ def confirm(parent, title: str, text: str, detail: str = "", ok_text: str = "Con
     return box.clickedButton() is ok
 
 
+def ask_step(parent, title: str, detail: str) -> str:
+    """Ask before one setup step: "apply", "all" (this and the rest), "skip" or "stop"."""
+    box = QMessageBox(parent)
+    box.setIcon(QMessageBox.Icon.Question)
+    box.setWindowTitle("Set up")
+    box.setText(title)
+    box.setInformativeText(detail)
+    answers = {}
+    for key, text, role in (("apply", "Apply", QMessageBox.ButtonRole.AcceptRole),
+                            ("all", "Apply all", QMessageBox.ButtonRole.AcceptRole),
+                            ("skip", "Skip", QMessageBox.ButtonRole.ActionRole),
+                            ("stop", "Stop", QMessageBox.ButtonRole.RejectRole)):
+        answers[box.addButton(text, role)] = key
+    box.exec()
+    return answers.get(box.clickedButton(), "stop")
+
+
 def notify(parent, title: str, text: str) -> None:
     QMessageBox.information(parent, title, text)
 

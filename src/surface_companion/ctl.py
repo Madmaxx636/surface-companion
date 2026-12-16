@@ -5,6 +5,7 @@
     surface-companion-ctl keyboard LEVEL   keyboard backlight level
     surface-companion-ctl open [PAGE]      show the window (starts the app if it isn't running)
     surface-companion-ctl detach           show the Book page and start detaching the screen
+    surface-companion-ctl dry-run          print what setting up would do, changing nothing
 
 It talks to the same background service as the window, so changes ask for authorisation the same way.
 """
@@ -79,6 +80,8 @@ def main(argv=None) -> int:
             call("set_profile", {"profile": argv[1]})
         elif argv[:1] == ["keyboard"] and len(argv) == 2 and argv[1].isdigit():
             call("set_keyboard", {"level": int(argv[1])})
+        elif argv == ["dry-run"]:
+            print("\n".join(call("dry_run")))
         elif argv[:1] == ["open"]:
             show_app(argv[1] if len(argv) > 1 else "")
         elif argv[:1] == ["detach"]:

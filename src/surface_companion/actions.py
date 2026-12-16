@@ -15,9 +15,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from . import automation, device, fixes, stress, sysfs, systemtest
+from . import actionlog, automation, device, fixes, profiles, stress, sysfs, systemtest
 from .fixes import auto as autofix, virtualcam
-from .fixes.base import Ctx
+from .fixes.base import Ctx, run_fix
 from . import passwordless, updates
 from .hw import throttle
 from .hw import battery, book, camera, clocks, display, pen, perf, sensors, sleep, thermal
@@ -193,7 +193,10 @@ def run_background(settings: "Settings", reason: str, log: Log | None = None) ->
     """The background job: wait for the package manager, put saved settings back, then apply and repair fixes.
     Runs at boot, once a day, after package updates (surface-companion-repair.service) and on request."""
     import sys
-    log = log or (lambda line: sys.stderr.write(f"auto-fix ({reason}): {line}\n"))
+    def to_both(line: str) -> None:
+        sys.stderr.write(f"auto-fix ({reason}): {line}\n")
+        actionlog.record(f"auto-fix ({reason}): {line}")
+    log = log or to_both
     if not autofix.load(autofix.system_state_path())["enabled"]:
         log("Automatic fixes are off.")
         return []
@@ -206,6 +209,30 @@ def run_background(settings: "Settings", reason: str, log: Log | None = None) ->
         global _dev_cache, _distro_cache
         _dev_cache, _distro_cache = _TTL(3600), _TTL(3600)      # an update may have changed the kernel or distro
         return autofix.run(_ctx(), "system", autofix.system_state_path(), log)
+
+
+def setup_preview(ctx: Ctx, fix_ids: list[str] | None = None, components: list[str] | None = None) -> list[str]:
+    """What setting up would do, without doing any of it. With no fix_ids: every recommended fix."""
+    out = [f"Device: {profiles.profile(ctx.dev).name}"
+           + ("" if profiles.profile(ctx.dev).known else " (not listed by linux-surface: base set only)")]
+    if components:
+        for step in planner.plan_install(components, ctx.dev, ctx.distro).steps:
+            out.append(f"Would run: {step.title}: {step.describe()}")
+    for r in fixes.evaluate(ctx):
+        if r["scope"] != "system" or not r["applicable"]:
+            continue
+        if fix_ids is None and r["level"] != "recommended":
+            continue
+        if fix_ids is not None and r["id"] not in fix_ids:
+            continue
+        if r["status"] != "available":
+            out.append(f"Skip (already in place or not needed): {r['title']}")
+            continue
+        out.append(f"Would apply: {r['title']}" + (" (needs a restart)" if r["reboot"] else ""))
+        f = fixes.get(r["id"])
+        out += [f"    {line}" for line in (f.preview(ctx) if f.preview else [r["summary"]])]
+    out.append("Nothing was changed.")
+    return out
 
 
 def diagnostics(log: Log, out_dir: str | Path | None = None) -> str:
@@ -317,10 +344,31 @@ def build(settings: Settings) -> dict[str, Action]:
             raise ValueError("Invalid options")
         ctx = _ctx()
         ctx.options = dict(opts)                 # the fix itself checks these against what it detected
-        with autofix.lock():
-            f.apply(ctx, log)
+        try:
+            with autofix.lock():
+                changed = run_fix(f, ctx, log)
+        except Exception as e:
+            autofix.record_failure(autofix.system_state_path(), f.id, f.title, str(e) or e.__class__.__name__)
+            raise
         autofix.record_manual_apply(autofix.system_state_path(), f.id, opts)
+        if not changed:
+            return f"{f.title}: already in place"
         return f"{f.title}: done" + (" (restart to finish)" if f.reboot else "")
+
+    def get_fixes(a):
+        rows = fixes.evaluate(_ctx())
+        why = autofix.failed(autofix.system_state_path())
+        for r in rows:
+            if r["status"] == "available" and r["id"] in why:
+                r["failed"] = why[r["id"]] or "The last attempt did not work"
+        return rows
+
+    def dry_run(a):
+        ids, comps = a.get("fixes"), a.get("components")
+        for v in (ids, comps):
+            if v is not None and not (isinstance(v, list) and all(isinstance(x, str) for x in v)):
+                raise ValueError("Expected a list of names")
+        return setup_preview(_ctx(), ids, comps or [])
 
     def revert_fix(a, log):
         f = fixes.get(a["id"])
@@ -472,7 +520,8 @@ def build(settings: Settings) -> dict[str, Action]:
         "get_state": Action(POLKIT_READ, lambda a: {**fast_state(), "overrides": settings.overrides(),
                                                     "auto_profile_config": settings.data.get("auto_profile")}),
         "get_slow_state": Action(POLKIT_READ, lambda a: slow_state()),
-        "get_fixes": Action(POLKIT_READ, lambda a: [x for x in fixes.evaluate(_ctx())]),
+        "get_fixes": Action(POLKIT_READ, get_fixes),
+        "dry_run": Action(POLKIT_READ, dry_run),
         "get_software": Action(POLKIT_READ, lambda a: {
             "distro": get_distro().to_dict(),
             "system": planner.system_status(get_device(), get_distro()),
