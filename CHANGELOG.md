@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.1
+
+- **Updates from the app store:** installing this package adds the project's signed update repository, so Discover or
+  GNOME Software offers new versions with your other updates (Ubuntu, Kubuntu and Debian). Remove
+  `/etc/apt/sources.list.d/surface-companion.sources` if you'd rather not.
+
 ## 0.11.0
 
 The NVIDIA, Surface Book, Fedora and Arch parts are covered by automated tests but have not been run on real

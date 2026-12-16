@@ -82,14 +82,18 @@ the matching model, even if something else asks it to.
 
 ## Install
 
-Debian, Ubuntu and derivatives: build and install the package.
+Debian, Ubuntu and derivatives: download the `.deb` from the
+[latest release](https://github.com/Madmaxx636/surface-companion/releases/latest) and open it in Discover or GNOME
+Software. It adds the project's signed update repository, so later versions arrive with your other updates.
+
+Or build the package yourself:
 
 ```bash
 ./packaging/build-deb.sh
 ```
 
 ```bash
-sudo apt install ./dist/surface-companion_0.11.0_all.deb
+sudo apt install ./dist/surface-companion_0.11.1_all.deb
 ```
 
 Any distribution: the install script.

@@ -9,6 +9,8 @@ out="${1:-$here/dist/apt}"
 shopt -s nullglob
 debs=("$here"/dist/surface-companion_*_all.deb)
 (( ${#debs[@]} )) || { echo "no .deb in dist/: run packaging/build-deb.sh first" >&2; exit 1; }
+# only the newest version: apt installs that one anyway, and older ones stay on the releases page
+debs=("$(printf '%s\n' "${debs[@]}" | sort -V | tail -1)")
 rm -rf "$out"
 mkdir -p "$out/pool" "$out/dists/stable/main/dep11"
 cp "${debs[@]}" "$out/pool/"
