@@ -16,6 +16,7 @@ import time
 from ..pkg import community, nvidia as nvidia_mod
 from .dialogs import JobDialog, confirm, confirm_risk, notify
 from .welcome import Tour, WelcomeWizard
+from .tuning import TuningPage
 from .pages import (BookPage, CameraPage, DisplayPage, FixesPage, OverviewPage, PenPage, PerformancePage,
                     PowerPage, SoftwarePage, TestPage)
 from .tray import TrayMenu, tooltip as tray_tooltip
@@ -66,7 +67,7 @@ class MainWindow(QMainWindow):
         specs = [("overview", "home", OverviewPage), ("display", "display", DisplayPage),
                  ("performance", "performance", PerformancePage), ("sleep", "sleep", PowerPage),
                  ("book", "book", BookPage), ("pen", "pen", PenPage), ("camera", "camera", CameraPage),
-                 ("fixes", "fixes", FixesPage), ("test", "test", TestPage),
+                 ("fixes", "fixes", FixesPage), ("tuning", "performance", TuningPage), ("test", "test", TestPage),
                  ("software", "software", SoftwarePage)]
         self.icon_names = {}
         for key, icon, cls in specs:
@@ -83,6 +84,7 @@ class MainWindow(QMainWindow):
             self.nav[key] = b
             self.icon_names[key] = icon
         self.nav["book"].setVisible(False)
+        self.register(self.nav["tuning"], advanced_only=True)
         sl.addStretch(1)
         self.mode_box = QFrame()
         ml = QHBoxLayout(self.mode_box)

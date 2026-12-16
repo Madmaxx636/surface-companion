@@ -20,7 +20,7 @@ from .fixes import auto as autofix, virtualcam
 from .fixes.base import Ctx, run_fix
 from . import passwordless, updates
 from .hw import throttle
-from .hw import battery, book, camera, clocks, display, pen, perf, sensors, sleep, thermal
+from .hw import battery, book, camera, clocks, display, gpu, pen, perf, sensors, sleep, thermal
 from .pkg import community, distro as dist, media, nvidia, planner
 
 POLKIT_READ = ""                                   # no authorisation needed
@@ -88,7 +88,7 @@ class Settings:
             self.auto.tick()
         steps = [("profile", _profile_now, perf.set_profile), ("mem_sleep", _mem_sleep_now, sleep.set_mem_sleep),
                  ("charge_limit", _charge_limit_now, battery.set_charge_limit),
-                 ("dgpu_always_on", _dgpu_now, book.set_dgpu_power)]
+                 ("dgpu_always_on", _dgpu_now, book.set_dgpu_power), ("gpu_offset", _offset_now, gpu.set_offset)]
         for key, now, apply in steps:
             if key not in self.data:
                 continue
@@ -134,6 +134,11 @@ def _charge_limit_now(want):
 
 def _dgpu_now(want):
     return book.dgpu_always_on()
+
+
+def _offset_now(want):
+    st = gpu.offset_state()
+    return st["offset"] if st["supported"] else None
 
 
 class _TTL:
@@ -323,6 +328,21 @@ def build(settings: Settings) -> dict[str, Action]:
             except Exception:  # noqa: BLE001
                 pass
         settings.clear("orig_lid_wake")
+
+    def get_tuning(a):
+        profile = perf.state()
+        return {"cpu": clocks.cpu(), "rapl": gpu.rapl(), "profile": profile.get("current"), "gpu": gpu.nvidia(),
+                "offset": gpu.offset_state()}
+
+    def set_gpu_offset(a):
+        mhz = a.get("offset")
+        if not isinstance(mhz, int) or isinstance(mhz, bool):
+            raise ValueError("The offset is a whole number of MHz")
+        gpu.set_offset(mhz)
+        if mhz:
+            settings.set("gpu_offset", mhz)
+        else:
+            settings.clear("gpu_offset")           # factory clocks: nothing left to put back
 
     def set_dgpu(a):
         on = bool(a["dgpu_always_on"])
@@ -556,6 +576,8 @@ def build(settings: Settings) -> dict[str, Action]:
         # privileged jobs
         "list_usb_drives": Action(POLKIT_READ, list_usb_drives),
         "write_installer": Action(POLKIT_ADMIN, write_installer, job=True),
+        "get_tuning": Action(POLKIT_READ, get_tuning),
+        "set_gpu_offset": Action(POLKIT_ADMIN, set_gpu_offset),
         "get_password_prompts": Action(POLKIT_READ, get_password_prompts),
         "set_password_prompts": Action(POLKIT_ADMIN, set_password_prompts),
         "get_autofix": Action(POLKIT_READ, get_autofix),
