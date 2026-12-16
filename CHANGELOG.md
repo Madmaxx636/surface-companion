@@ -20,6 +20,8 @@
 - **Fixed:** runtime power management is no longer offered for the Surface Book 2's Pascal GPU.
 - **GPU disconnect warning:** if the NVIDIA GPU drops off the bus (a loose Surface Book base), a notification tells
   you to save and reboot.
+- **Updates from the app store:** once the update repository is published, installing the package keeps the app
+  updated through Discover or GNOME Software (Ubuntu, Kubuntu and Debian).
 - **Graphics chip per app:** games and game launchers start on the NVIDIA GPU, everything else on Intel, and you can
   change any app on the Tuning page. It applies the next time the app is started.
 - **Processor cores:** turn cores or their second threads off and on, and see how busy each thread is.

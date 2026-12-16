@@ -52,6 +52,12 @@ f data/hooks/apt-80surface-companion etc/apt/apt.conf.d/80surface-companion
 f data/surface-companion.desktop usr/share/applications/surface-companion.desktop
 f data/surface-companion-autostart.desktop etc/xdg/autostart/surface-companion.desktop
 f data/surface-companion.svg usr/share/icons/hicolor/scalable/apps/surface-companion.svg
+f data/surface-companion.metainfo.xml usr/share/metainfo/io.github.madmaxx636.surface_companion.metainfo.xml
+# The update repository, once its public key exists: installing this package then keeps it updated from the app store.
+if [[ -f data/surface-companion-archive.gpg ]]; then
+  f data/surface-companion-archive.gpg usr/share/keyrings/surface-companion-archive.gpg
+  f data/surface-companion.sources etc/apt/sources.list.d/surface-companion.sources
+fi
 f README.md usr/share/doc/$pkg/README.md
 
 # Debian changelog, taken from CHANGELOG.md's newest section
@@ -121,6 +127,9 @@ Description: Control and fix Microsoft Surface hardware on Linux
  window looks the same on every desktop environment.
 C
 printf '%s\n' /etc/xdg/autostart/surface-companion.desktop /etc/apt/apt.conf.d/80surface-companion > "$ctl/conffiles"
+if [[ -f $root/etc/apt/sources.list.d/surface-companion.sources ]]; then
+  echo /etc/apt/sources.list.d/surface-companion.sources >> "$ctl/conffiles"
+fi
 
 cat > "$ctl/postinst" <<'S'
 #!/bin/sh
