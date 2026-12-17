@@ -73,9 +73,10 @@ Tuning page (Advanced view)
 Steam in gamescope (either machine, with Steam installed from the .deb)
 - [ ] Cores & graphics → "Steam with upscaling": install gamescope if asked, switch it on. The status line shows the
       screen's size and the game size.
-- [ ] Start Steam from the menu: it opens inside a fullscreen gamescope window in Big Picture. `ps` shows
-      `gamescope ... -- steam -gamepadui`, and on the Book 2 the game process runs on the NVIDIA GPU
-      (`nvidia-smi`).
+- [ ] With Steam closed, switch it on. Close Steam if it was open, start it from the menu: it is a normal window.
+      Installed games show `surface-companion-game %command%` under Properties → Launch options.
+- [ ] Press Play: the game opens in a fullscreen gamescope window; `ps` shows `gamescope ... -- <game>`, and on the
+      Book 2 the game runs on the NVIDIA GPU (`nvidia-smi`). Clear the option on one game: it starts normally.
 - [ ] Start a game at Quality (67%): MangoHud or the game's own counter shows the lower size, the picture is sharp,
       and the frame rate is better than at Native. Super+U switches FSR off and on.
 - [ ] Click a steam:// link while Steam runs: it reaches the running Steam and no second gamescope opens.

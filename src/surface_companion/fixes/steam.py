@@ -8,7 +8,7 @@ import os
 import re
 from pathlib import Path
 
-from .. import steamgs, sysfs
+from .. import steamgames, steamgs, sysfs
 from ..hw import book
 from .base import Ctx, Log, MARK, sh, write_managed, remove_managed, is_managed
 
@@ -163,7 +163,7 @@ def gamescope_apply(c: Ctx, log: Log) -> None:
     if not steamgs.installed():
         raise RuntimeError("gamescope isn't installed yet. Install it first (the fix above this one does that).")
     steamgs.set_enabled(True)
-    log("Steam's menu entry now starts Steam inside gamescope")
+    log("Games will start inside gamescope. " + (steamgs.last_note or "Close Steam and open it again."))
 
 
 def gamescope_revert(c: Ctx, log: Log) -> None:
@@ -172,10 +172,12 @@ def gamescope_revert(c: Ctx, log: Log) -> None:
 
 def gamescope_preview(c: Ctx) -> list[str]:
     cfg = steamgs.settings()
-    native = steamgs.native_size()
-    shown = steamgs.command(cfg, ["steam"], native)
-    return ["Steam's menu entry (in your own menu folder) starts: " + " ".join(["surface-companion-steam", "steam"]),
-            "which then runs: " + " ".join(shown)]
+    if cfg["scope"] == "steam":
+        return ["Steam's menu entry (in your own menu folder) starts Steam inside gamescope"]
+    shown = steamgs.game_command(cfg, ["<game>"], steamgs.native_size())
+    return [f"Every installed game without a launch option of its own gets: {steamgames.OPTION}",
+            "which then runs: " + " ".join(shown),
+            "Steam's settings file is only changed while Steam is closed, and a copy is kept first."]
 
 
 # ------------------------------------------------------------------ does the driver actually work?

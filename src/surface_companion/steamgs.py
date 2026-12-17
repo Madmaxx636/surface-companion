@@ -30,7 +30,8 @@ FILTERS = {"fsr": "AMD FSR", "nis": "NVIDIA image scaling (NIS)", "linear": "Smo
            "nearest": "Sharp pixels (nearest)"}
 MODES = {"bigpicture": "Big Picture (recommended)", "desktop": "Normal Steam window"}
 FPS_CAPS = (0, 30, 40, 60)
-DEFAULTS = {"enabled": False, "auto": True, "scale": "quality", "filter": "fsr", "sharpness": 15, "fps_limit": 0,
+SCOPES = {"games": "Each game (recommended)", "steam": "The whole Steam window"}
+DEFAULTS = {"enabled": False, "scope": "games", "auto": True, "scale": "quality", "filter": "fsr", "sharpness": 15, "fps_limit": 0,
             "overlay": False, "mode": "bigpicture"}
 
 
@@ -57,6 +58,8 @@ def settings() -> dict:
         out["scale"] = DEFAULTS["scale"]
     if out["filter"] not in FILTERS:
         out["filter"] = DEFAULTS["filter"]
+    if out["scope"] not in SCOPES:
+        out["scope"] = DEFAULTS["scope"]
     if out["mode"] not in MODES:
         out["mode"] = DEFAULTS["mode"]
     out["sharpness"] = max(0, min(20, out["sharpness"]))
@@ -73,9 +76,24 @@ def configure(**changes) -> dict:
     cfg = {**settings(), **changes}
     _config().parent.mkdir(parents=True, exist_ok=True)
     _config().write_text(json.dumps(cfg, indent=1))
+    global last_note
     from . import gpuapps
     gpuapps.sync()
+    last_note = refresh()
     return settings()
+
+
+last_note = ""
+
+
+def refresh() -> str:
+    """Bring Steam's per-game launch options in line with the settings (only while Steam is closed)."""
+    from . import steamgames
+    cfg = settings()
+    try:
+        return steamgames.sync(cfg["enabled"] and cfg["scope"] == "games")
+    except OSError as e:
+        return f"Couldn't update Steam's game settings: {e}"
 
 
 def enabled() -> bool:
@@ -206,6 +224,47 @@ def command(cfg: dict, steam: list[str], native: tuple[int, int] | None, gamesco
     return cmd + ["--"] + inner
 
 
+def game_command(cfg: dict, game: list[str], native: tuple[int, int] | None, gamescope: str = "gamescope",
+                 mango: bool = False) -> list[str]:
+    """gamescope around one game's own command line (what Steam's %command% stands for)."""
+    cfg = effective(cfg, native)
+    cmd = [gamescope]
+    if native:
+        w, h = render_size(native, cfg["scale"])
+        cmd += ["-W", str(native[0]), "-H", str(native[1]), "-w", str(w), "-h", str(h)]
+    cmd += ["-f", "-F", cfg["filter"]]
+    if cfg["filter"] in ("fsr", "nis"):
+        cmd += ["--sharpness", str(20 - cfg["sharpness"])]
+    if cfg["fps_limit"]:
+        cmd += ["--framerate-limit", str(cfg["fps_limit"])]
+    if cfg["overlay"] and mango:
+        cmd += ["--mangoapp"]
+    return cmd + ["--"] + list(game)
+
+
+def plan_game(game: list[str], env: dict | None = None) -> list[str]:
+    """What to run for a game Steam is starting: the game inside gamescope, or the game untouched."""
+    env = os.environ if env is None else env
+    cfg = settings()
+    gs = gamescope_path()
+    if (not game or not cfg["enabled"] or cfg["scope"] != "games" or gs is None
+            or env.get("GAMESCOPE_WAYLAND_DISPLAY")):
+        return list(game)
+    return game_command(cfg, game, native_size(), gs, mango=sysfs.have("mangoapp"))
+
+
+def game_main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    final = plan_game(args)
+    if not final:
+        return 2
+    try:
+        os.execvp(final[0], final)
+    except OSError as e:
+        print(f"surface-companion-game: could not start {final[0]}: {e}", file=sys.stderr)
+        return 127
+
+
 def steam_running() -> bool:
     return sysfs.run(["pgrep", "-x", "steam"]).returncode == 0
 
@@ -216,7 +275,7 @@ def plan(steam: list[str], env: dict | None = None) -> list[str]:
     steam = list(steam) or ["steam"]
     cfg = settings()
     gs = gamescope_path()
-    if (not cfg["enabled"] or gs is None or "-silent" in steam or env.get("GAMESCOPE_WAYLAND_DISPLAY")
+    if (not cfg["enabled"] or cfg["scope"] != "steam" or gs is None or "-silent" in steam or env.get("GAMESCOPE_WAYLAND_DISPLAY")
             or steam_running()):
         return steam
     return command(cfg, steam, native_size(), gs, mango=sysfs.have("mangoapp"),
@@ -234,4 +293,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(game_main(sys.argv[2:]) if sys.argv[1:2] == ["--game"] else main())

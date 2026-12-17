@@ -118,14 +118,18 @@ class TuningPage(Page):
     def _build_steam(self):
         self.gs_card = Card("Steam with upscaling (gamescope)")
         self.gs_card.add(label(
-            "gamescope is a small window that sits between Steam and the screen. Steam and every game you start from "
-            "it run inside that window. The window is always the screen's own resolution, but the games draw at a "
-            "smaller size and gamescope stretches the picture up to fit. Drawing fewer pixels is faster and cooler; "
-            "the scaler then makes the picture sharp again.", "muted"))
+            "gamescope is a small window that sits between a game and the screen. The window is always the screen's "
+            "own resolution, but the game draws at a smaller size and gamescope stretches the picture up to fit. "
+            "Drawing fewer pixels is faster and cooler; the scaler then makes the picture sharp again.", "muted"))
         self.gs_card.add(label(
-            "Why it helps: the screen never changes mode. A game that asks for a lower resolution only changes the "
-            "size gamescope draws at, so the panel is not asked to scale anything. It applies the next time Steam is "
-            "started from the menu; a Steam that is already running is left alone.", "muted"))
+            "Each game: Steam itself stays a normal window. Every installed game gets the launch option "
+            "\"surface-companion-game %command%\", so it opens inside gamescope when you press Play. Games whose "
+            "launch options you wrote yourself are not touched; clear the option on one game to leave it out. Steam "
+            "only reads this when it starts, so close Steam and open it again (a game installed while Steam is open "
+            "is set up once Steam is closed).", "muted"))
+        self.gs_card.add(label(
+            "The screen never changes mode: a game that asks for a lower resolution only changes the size gamescope "
+            "draws at, so the panel is not asked to scale anything.", "muted"))
         self.gs_card.add(label(
             "While playing: Super+F toggles fullscreen, Super+U switches FSR on and off, Super+Y switches NIS on and "
             "off, Super+N switches to sharp pixels, Super+I and Super+O raise and lower the sharpness, Super+S takes "
@@ -141,6 +145,7 @@ class TuningPage(Page):
         self.gs_scale = self._steam_combo(steamgs.SCALE_LABELS, "scale")
         self.gs_filter = self._steam_combo(steamgs.FILTERS, "filter")
         self.gs_mode = self._steam_combo(steamgs.MODES, "mode")
+        self.gs_scope = self._steam_combo(steamgs.SCOPES, "scope")
         self.gs_fps = QComboBox()
         self.gs_fps.addItems(["No limit" if v == 0 else f"{v} fps" for v in steamgs.FPS_CAPS])
         self.gs_fps.activated.connect(lambda i: self._steam_set(fps_limit=steamgs.FPS_CAPS[i]))
@@ -165,7 +170,11 @@ class TuningPage(Page):
                              self.gs_fps))
         self.gs_card.add(Row("Performance overlay", "Shows frame rate, temperatures and load on screen while playing. It needs MangoHud installed; without it this does nothing.",
                              self.gs_overlay))
-        self.gs_card.add(Row("Steam window", "Big Picture is Steam's full-screen, controller-friendly mode and stays readable at a lower game resolution. A normal Steam window is drawn at the game resolution too, so text looks soft.", self.gs_mode))
+        self.gs_card.add(Row("Start games in gamescope", "Each game: Steam stays a normal window and every game "
+                             "opens in gamescope. The whole Steam window: Steam itself runs inside gamescope, full "
+                             "screen, with no minimise or resize; every game then inherits it.", self.gs_scope))
+        self.gs_mode_row = Row("Steam window", "Big Picture is Steam's full-screen, controller-friendly mode and stays readable at a lower game resolution. A normal Steam window is drawn at the game resolution too, so text looks soft.", self.gs_mode)
+        self.gs_card.add(self.gs_mode_row)
         self.gs_card.hide()
         self.body.addWidget(self.gs_card)
 
@@ -179,6 +188,8 @@ class TuningPage(Page):
     def _steam_set(self, **changes):
         try:
             steamgs.configure(**changes)
+            if steamgs.last_note:
+                self.win.toast(steamgs.last_note)
         except (OSError, ValueError) as e:
             self.win.toast(str(e))
         self._fill_steam()
@@ -194,7 +205,9 @@ class TuningPage(Page):
         self.gs_auto.set_silently(cfg["auto"])
         for w in (self.gs_scale, self.gs_filter, self.gs_sharp):
             w.setEnabled(not cfg["auto"])
-        for box, key in ((self.gs_scale, "scale"), (self.gs_filter, "filter"), (self.gs_mode, "mode")):
+        self.gs_mode_row.setVisible(cfg["scope"] == "steam")
+        for box, key in ((self.gs_scale, "scale"), (self.gs_filter, "filter"), (self.gs_mode, "mode"),
+                         (self.gs_scope, "scope")):
             box.setCurrentIndex(max(0, box.findData(cfg[key])))
         self.gs_fps.setCurrentIndex(steamgs.FPS_CAPS.index(cfg["fps_limit"]))
         self.gs_sharp.setValue(cfg["sharpness"])

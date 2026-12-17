@@ -117,7 +117,8 @@ def sync() -> int:
     cfg = settings()
     want: dict[str, str] = {}
     gpu_on = cfg["automatic"] and sysfs.have(RUNNER)
-    steam_wrap = steamgs.WRAPPER if steamgs.enabled() and sysfs.have(steamgs.WRAPPER) else None
+    steam_wrap = (steamgs.WRAPPER if steamgs.enabled() and steamgs.settings()["scope"] == "steam"
+                  and sysfs.have(steamgs.WRAPPER) else None)
     if gpu_on or steam_wrap:
         sources = _sources()
         for app in apps():

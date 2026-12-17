@@ -249,6 +249,8 @@ class MainWindow(QMainWindow):
         def sync():
             from .. import gpuapps, steamgs
             from ..hw import book
+            if steamgs.enabled():
+                steamgs.refresh()            # new games get the launch option once Steam is closed
             return gpuapps.sync() if book.dgpu() or steamgs.enabled() else 0
         self.backend.run_local(sync, ok=lambda _: None, err=lambda m: None)
 

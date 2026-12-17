@@ -97,7 +97,7 @@ def test_nothing_changes_while_it_is_off(home):
 
 
 def test_when_on_steam_starts_inside_gamescope(home):
-    steamgs.configure(enabled=True, auto=False)
+    steamgs.configure(enabled=True, auto=False, scope="steam")
     run = steamgs.plan(["/usr/games/steam"], env={})
     assert run[0] == "/usr/games/gamescope"
     assert run[run.index("--") + 1:] == ["/usr/games/steam", "-gamepadui"]
@@ -106,7 +106,7 @@ def test_when_on_steam_starts_inside_gamescope(home):
 
 @pytest.mark.parametrize("why", ["running", "inside", "silent", "missing"])
 def test_it_steps_aside_when_it_should(home, monkeypatch, why):
-    steamgs.configure(enabled=True)
+    steamgs.configure(enabled=True, scope="steam")
     env, args = {}, ["/usr/games/steam", "steam://rungameid/10"]
     if why == "running":
         monkeypatch.setattr(steamgs, "steam_running", lambda: True)
@@ -124,35 +124,35 @@ def test_it_steps_aside_when_it_should(home, monkeypatch, why):
 def test_turning_it_on_rewrites_the_menu_entry_and_off_removes_it(home):
     gpuapps.sync()
     assert not (gpuapps.user_dir() / "steam.desktop").exists() or "surface-companion-steam" not in entry()
-    steamgs.set_enabled(True)
+    steamgs.configure(enabled=True, scope="steam")
     assert "Exec=surface-companion-gpu surface-companion-steam /usr/games/steam %U" in entry()
-    steamgs.set_enabled(False)
+    steamgs.configure(enabled=False)
     assert "surface-companion-steam" not in (entry() if (gpuapps.user_dir() / "steam.desktop").exists() else "")
 
 
 def test_on_the_integrated_gpu_only_the_wrapper_is_added(home):
     gpuapps.choose("steam", "intel")
-    steamgs.set_enabled(True)
+    steamgs.configure(enabled=True, scope="steam")
     assert "Exec=surface-companion-steam /usr/games/steam %U" in entry()
 
 
 def test_with_automatic_gpu_choice_off_it_still_works_and_keeps_the_system_wide_nvidia_setting(home):
     put(home, "/usr/local/share/applications/steam.desktop", "Exec=env __NV_PRIME_RENDER_OFFLOAD=1 steam\n")
     gpuapps.set_automatic(False)
-    steamgs.set_enabled(True)
+    steamgs.configure(enabled=True, scope="steam")
     assert "Exec=surface-companion-gpu surface-companion-steam /usr/games/steam %U" in entry()
 
 
 def test_a_menu_entry_the_user_wrote_is_left_alone(home):
     put(home, "/home/me/.local/share/applications/steam.desktop", "[Desktop Entry]\nExec=mine\n")
-    steamgs.set_enabled(True)
+    steamgs.configure(enabled=True, scope="steam")
     assert entry() == "[Desktop Entry]\nExec=mine\n"
 
 
 def test_other_apps_are_not_wrapped(home):
     put(home, f"{APPS}/supertux.desktop",
         "[Desktop Entry]\nType=Application\nName=t\nExec=/usr/bin/supertux %U\nCategories=Game;\n")
-    steamgs.set_enabled(True)
+    steamgs.configure(enabled=True, scope="steam")
     assert "surface-companion-steam" not in (gpuapps.user_dir() / "supertux.desktop").read_text()
 
 
@@ -190,7 +190,7 @@ def test_the_wrapper_starts_the_command_it_is_given(home, monkeypatch):
     monkeypatch.setattr(steamgs.os, "execvp", lambda f, a: started.append(a))
     steamgs.main(["/usr/games/steam", "%U"])
     assert started == [["/usr/games/steam", "%U"]]           # off: Steam exactly as before
-    steamgs.configure(enabled=True)
+    steamgs.configure(enabled=True, scope="steam")
     steamgs.main(["/usr/games/steam"])
     assert started[1][0] == "/usr/games/gamescope" and started[1][-2:] == ["/usr/games/steam", "-gamepadui"]
 
@@ -252,7 +252,7 @@ def test_a_broken_link_from_steams_installer_does_not_stop_it(home):
     link.parent.mkdir(parents=True, exist_ok=True)
     link.symlink_to("/home/me/.steam/debian-installation/deb-installer/steam.desktop")      # points nowhere
     assert [a for a in gpuapps.apps() if a["id"] == "steam"][0]["yours"] is False
-    steamgs.set_enabled(True)
+    steamgs.configure(enabled=True, scope="steam")
     assert not link.is_symlink() and "surface-companion-steam" in link.read_text()
 
 
@@ -262,12 +262,12 @@ def test_a_symlink_the_user_made_is_left_alone(home):
     link = gpuapps.user_dir() / "steam.desktop"
     link.parent.mkdir(parents=True, exist_ok=True)
     link.symlink_to(target)
-    steamgs.set_enabled(True)
+    steamgs.configure(enabled=True, scope="steam")
     assert link.is_symlink() and target.read_text() == "[Desktop Entry]\nExec=mine\n"
 
 
 def test_normal_window_mode_hides_the_gamescope_session_from_steam(home):
-    steamgs.configure(enabled=True, auto=False, mode="desktop")
+    steamgs.configure(enabled=True, auto=False, mode="desktop", scope="steam")
     run = steamgs.plan(["/usr/bin/steam"], env={"XDG_CURRENT_DESKTOP": "KDE"})
     assert run[run.index("--") + 1:] == ["env", "-u", "GAMESCOPE_WAYLAND_DISPLAY", "XDG_CURRENT_DESKTOP=KDE",
                                          "/usr/bin/steam"]

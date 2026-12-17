@@ -986,9 +986,9 @@ def build() -> list[Fix]:
             "gamescope is the window that lets Steam games render small and be scaled up with FSR.", "Graphics",
             steam.WIKI, "optional", applies=lambda c: surface(c) and steam.gamescope_missing_applies(c),
             detect=steam.gamescope_missing_detect, apply=steam.gamescope_install),
-        Fix("steam-gamescope", "Run Steam inside gamescope (FSR for every game)",
-            "Steam, and so every game in it, starts inside gamescope and is scaled up to the screen's own resolution. "
-            "Pick the game resolution and the scaler on the Cores & graphics page. Starts Steam in Big Picture.",
+        Fix("steam-gamescope", "Start Steam games in gamescope (FSR for every game)",
+            "Every Steam game starts inside gamescope and is scaled up to the screen's own resolution; Steam itself "
+            "stays a normal window. Pick the game resolution and the scaler on the Cores & graphics page.",
             "Graphics", steam.WIKI, "optional", applies=lambda c: surface(c) and steam.gamescope_applies(c),
             detect=steam.gamescope_detect, apply=steam.gamescope_apply, revert=steam.gamescope_revert,
             preview=steam.gamescope_preview, scope="user"),
