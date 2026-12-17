@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.13.2
 
 - **Fixed: "Normal Steam window" still opened Big Picture.** gamescope's Steam integration switch (`-e`), which makes
   Steam open in Big Picture, is now only used in Big Picture mode.
