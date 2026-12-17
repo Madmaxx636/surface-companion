@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.0
 
 Not run on a real Surface Book 2 yet; see [the hardware checklist](docs/HARDWARE-TESTS.md).
 
