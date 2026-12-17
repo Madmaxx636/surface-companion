@@ -77,7 +77,7 @@ Steam in gamescope (either machine, with Steam installed from the .deb)
       `gamescope ... -- steam -gamepadui`, and on the Book 2 the game process runs on the NVIDIA GPU
       (`nvidia-smi`).
 - [ ] Start a game at Quality (67%): MangoHud or the game's own counter shows the lower size, the picture is sharp,
-      and the frame rate is better than at Native. Super+S switches FSR off and on.
+      and the frame rate is better than at Native. Super+U switches FSR off and on.
 - [ ] Click a steam:// link while Steam runs: it reaches the running Steam and no second gamescope opens.
 - [ ] Switch it off: Steam starts normally again from the menu.
 

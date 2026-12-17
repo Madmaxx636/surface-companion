@@ -118,10 +118,18 @@ class TuningPage(Page):
     def _build_steam(self):
         self.gs_card = Card("Steam with upscaling (gamescope)")
         self.gs_card.add(label(
-            "Starts Steam inside gamescope, so every game in it runs at a smaller size and is scaled up to the "
-            "screen's own resolution with FSR. The screen stays on its native mode, so there is no mode switch and "
-            "no scaling by the panel. Steam opens in Big Picture; Super+S toggles FSR and Super+F fullscreen while "
-            "playing. It applies the next time Steam is started from the menu.", "muted"))
+            "gamescope is a small window that sits between Steam and the screen. Steam and every game you start from "
+            "it run inside that window. The window is always the screen's own resolution, but the games draw at a "
+            "smaller size and gamescope stretches the picture up to fit. Drawing fewer pixels is faster and cooler; "
+            "the scaler then makes the picture sharp again.", "muted"))
+        self.gs_card.add(label(
+            "Why it helps: the screen never changes mode. A game that asks for a lower resolution only changes the "
+            "size gamescope draws at, so the panel is not asked to scale anything. It applies the next time Steam is "
+            "started from the menu; a Steam that is already running is left alone.", "muted"))
+        self.gs_card.add(label(
+            "While playing: Super+F toggles fullscreen, Super+U switches FSR on and off, Super+Y switches NIS on and "
+            "off, Super+N switches to sharp pixels, Super+I and Super+O raise and lower the sharpness, Super+S takes "
+            "a screenshot, Super+G grabs the keyboard.", "muted"))
         self.gs_status = label("", "muted")
         self.gs_install = button("Install gamescope", "primary",
                                  lambda: self.act("apply_fix", {"id": "gamescope-install"},
@@ -141,17 +149,17 @@ class TuningPage(Page):
         self.gs_overlay.clicked.connect(lambda: self._steam_set(overlay=self.gs_overlay.isChecked()))
         self.gs_card.add(self.gs_status)
         self.gs_card.add(self.gs_install)
-        self.gs_card.add(Row("Run Steam in gamescope", "Every game started from Steam gets the settings below.",
+        self.gs_card.add(Row("Run Steam in gamescope", "Turns the whole thing on or off. When on, Steam's menu entry starts Steam inside gamescope, and every game started from Steam gets the settings below. Off puts the menu entry back.",
                              self.gs_on))
-        self.gs_card.add(Row("Game resolution", "Games draw at this share of the screen and are scaled up.",
+        self.gs_card.add(Row("Game resolution", "The size games draw at, as a share of the screen's width and height. Smaller is faster but softer. Quality (67%) suits most games; Performance (50%) is for the heaviest. Native draws at full size and does no upscaling.",
                              self.gs_scale))
-        self.gs_card.add(Row("Scaler", "FSR works on any graphics chip; NIS is NVIDIA's own.", self.gs_filter))
-        self.gs_card.add(Row("Sharpness", "0 is softest, 20 is sharpest. Used by FSR and NIS.", self.gs_sharp))
-        self.gs_card.add(Row("Frame rate limit", "Lower heat and fan noise; leave off for the highest speed.",
+        self.gs_card.add(Row("Scaler", "How the smaller picture is stretched up. FSR (AMD) works on any chip and is the usual choice. NIS is NVIDIA's version and is a little softer. Smooth blurs the picture; Sharp pixels keeps hard edges and suits pixel-art games.", self.gs_filter))
+        self.gs_card.add(Row("Sharpness", "How much edge detail FSR and NIS add back after scaling. 0 is softest, 20 is sharpest; too high looks harsh. Does nothing for the Smooth and Sharp pixels scalers.", self.gs_sharp))
+        self.gs_card.add(Row("Frame rate limit", "Stops games drawing faster than this. A cap that matches what the game can reach gives steadier motion, less heat and less fan noise. No limit gives the highest speed.",
                              self.gs_fps))
-        self.gs_card.add(Row("Performance overlay", "Shows frame rate and temperatures (needs MangoHud).",
+        self.gs_card.add(Row("Performance overlay", "Shows frame rate, temperatures and load on screen while playing. It needs MangoHud installed; without it this does nothing.",
                              self.gs_overlay))
-        self.gs_card.add(Row("Steam window", "", self.gs_mode))
+        self.gs_card.add(Row("Steam window", "Big Picture is Steam's full-screen, controller-friendly mode and stays readable at a lower game resolution. A normal Steam window is drawn at the game resolution too, so text looks soft.", self.gs_mode))
         self.gs_card.hide()
         self.body.addWidget(self.gs_card)
 
