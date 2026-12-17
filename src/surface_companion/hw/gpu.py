@@ -58,6 +58,29 @@ def nvidia() -> dict:
     return out
 
 
+# ------------------------------------------------------------------ the built-in Intel graphics
+
+INTEL_REASONS = (("pl1", "Sustained power limit (PL1)"), ("pl2", "Burst power limit (PL2)"),
+                 ("pl4", "Current limit (PL4)"), ("thermal", "Temperature"), ("prochot", "Thermal alert (PROCHOT)"),
+                 ("ratl", "Running-average temperature limit"), ("vr_tdc", "Voltage regulator current limit"),
+                 ("vr_thermalert", "Voltage regulator temperature"))
+
+
+def intel() -> dict:
+    """The built-in Intel graphics: its clock now, the most it may run at, and what is holding it back."""
+    for card in sysfs.glob("/sys/class/drm/card[0-9]"):
+        if sysfs.read(card / "device/vendor") != "0x8086" or sysfs.read_int(card / "gt_act_freq_mhz") is None:
+            continue
+        out = {"present": True, "mhz": sysfs.read_int(card / "gt_act_freq_mhz"),
+               "max_mhz": sysfs.read_int(card / "gt_max_freq_mhz")}
+        folder = card / "gt/gt0"
+        reasons = [label for key, label in INTEL_REASONS if sysfs.read_int(folder / f"throttle_reason_{key}") == 1]
+        if sysfs.read(folder / "throttle_reason_status") is not None:
+            out["reasons"] = reasons
+        return out
+    return {"present": False}
+
+
 # ------------------------------------------------------------------ clock offset (NVML)
 
 def _load():

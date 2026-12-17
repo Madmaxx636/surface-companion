@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **The stutter recorder now reads the built-in Intel graphics.** It records their clock against the maximum and the
+  reasons the chip gives for slowing down (power limits, temperature, current limits), and names them in the report.
+  On a machine with no NVIDIA chip it no longer says the game "may not have been running on" one.
+
 ## 0.13.2
 
 - **Fixed: "Normal Steam window" still opened Big Picture.** gamescope's Steam integration switch (`-e`), which makes

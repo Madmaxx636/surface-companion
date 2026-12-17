@@ -23,8 +23,21 @@ def summarize(samples: list[dict]) -> list[str]:
             percent = share(sum(reason in g.get("reasons", []) for g in gpu))
             if percent >= 10:
                 findings.append(f"The NVIDIA GPU was held back by '{reason}' {percent}% of the time.")
-    else:
+    elif any((s.get("gpu") or {}).get("present") for s in samples):
         findings.append("The NVIDIA GPU never reported a clock: the game may not have been running on it.")
+    intel = [s["igpu"] for s in samples if (s.get("igpu") or {}).get("mhz") is not None]
+    if intel:
+        clocks = sorted(g["mhz"] for g in intel)
+        top = max((g.get("max_mhz") or 0) for g in intel)
+        out.append(f"Intel graphics clock: {clocks[0]:g} to {clocks[-1]:g} MHz, middle value "
+                   f"{clocks[len(clocks) // 2]:g}" + (f" (it can reach {top:g})." if top else "."))
+        for reason in sorted({r for g in intel for r in g.get("reasons", [])}):
+            percent = share(sum(reason in g.get("reasons", []) for g in intel))
+            if percent >= 10:
+                findings.append(f"The Intel graphics were held back by '{reason}' {percent}% of the time.")
+        if top and clocks[len(clocks) // 2] < 0.6 * top and not findings:
+            findings.append("The Intel graphics ran well below their top speed for most of the recording and nothing "
+                            "was holding them back: they weren't the limit, or the game wasn't drawing on them.")
     cpu = [s["cpu"] for s in samples if (s.get("cpu") or {}).get("cores")]
     if cpu:
         slow = share(sum(max(c["cores"]) < SLOW_MHZ for c in cpu))

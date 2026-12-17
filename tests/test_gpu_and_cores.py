@@ -96,6 +96,28 @@ def test_recording_names_what_held_it_back():
     assert "Too short" in recorder.summarize([])[0]
 
 
+def test_recording_reads_the_built_in_graphics_and_ignores_a_missing_nvidia_chip():
+    s = {"gpu": {"present": False}, "igpu": {"present": True, "mhz": 400, "max_mhz": 1100,
+                                             "reasons": ["Sustained power limit (PL1)"]},
+         "cpu": {"cores": [2800, 2900], "avg_mhz": 2850}, "load": [40, 10], "throttled": 0}
+    text = " ".join(recorder.summarize([s] * 10))
+    assert "NVIDIA" not in text
+    assert "Intel graphics clock: 400 to 400 MHz" in text and "'Sustained power limit (PL1)' 100%" in text
+
+
+def test_intel_graphics_state_reads_clock_and_throttle_reasons(root):
+    card = "/sys/class/drm/card1"
+    put(root, f"{card}/device/vendor", "0x8086\n")
+    put(root, f"{card}/gt_act_freq_mhz", "650\n")
+    put(root, f"{card}/gt_max_freq_mhz", "1100\n")
+    put(root, f"{card}/gt/gt0/throttle_reason_status", "1\n")
+    put(root, f"{card}/gt/gt0/throttle_reason_pl1", "1\n")
+    put(root, f"{card}/gt/gt0/throttle_reason_thermal", "0\n")
+    from surface_companion.hw import gpu
+    assert gpu.intel() == {"present": True, "mhz": 650, "max_mhz": 1100, "reasons": ["Sustained power limit (PL1)"]}
+    assert gpu.nvidia() == {"present": False}
+
+
 def test_runner_passes_the_command_through():
     r = subprocess.run(["sh", "data/surface-companion-gpu", "echo", "a b"], capture_output=True, text=True)
     assert r.stdout == "a b\n"

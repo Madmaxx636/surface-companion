@@ -336,7 +336,7 @@ def build(settings: Settings) -> dict[str, Action]:
         settings.clear("orig_lid_wake")
 
     def get_tuning(a):
-        out = {"cpu": clocks.cpu(), "rapl": gpu.rapl(), "profile": perf.state().get("current"), "gpu": gpu.nvidia(),
+        out = {"cpu": clocks.cpu(), "rapl": gpu.rapl(), "profile": perf.state().get("current"), "gpu": gpu.nvidia(), "igpu": gpu.intel(),
                "load": cores.load(), "cores": cores.state(),
                "throttled": sysfs.read_int(f"{cores.CPU}/cpu0/thermal_throttle/package_throttle_count")}
         if not a.get("light"):                 # recording leaves this out, to disturb the game as little as possible
