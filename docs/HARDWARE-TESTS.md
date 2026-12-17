@@ -45,6 +45,23 @@ Detach
 - [ ] Press the detach button with nothing using the GPU: the screen releases, reattaches, and **no** "GPU
       disconnected" warning appears.
 
+CPU current limit (opt-in; makes the CPU hotter)
+- [ ] Before: run a load (`stress-ng --cpu 8` or a game) and note the clock in `grep MHz /proc/cpuinfo`. Expect 1.4-1.7 GHz.
+- [ ] Secure Boot off: tick "CPU stuck below 2 GHz under load" in setup (or apply it on the Fixes page). `sudo rdmsr -p 0 0x601`
+      ends in `f0` (30 W). Under the same load the clock is above 3 GHz and the temperature settles.
+- [ ] Suspend and wake: the value is still `f0` afterwards (`systemctl status surface-pl4.service` shows it ran).
+- [ ] Undo: the value goes back to what it was before (`0x78`), and the service and files are gone.
+- [ ] Secure Boot on, key enrolled: apply "…with Secure Boot on". `lsmod | grep surface_pl4` lists it, `dmesg | grep surface_pl4`
+      says the limit was set, and the clock rises. After suspend and after a kernel update it still works.
+- [ ] Secure Boot on, no key enrolled: applying stops with a message about enrolling a key; nothing is written.
+
+Raising the power limits (opt-in)
+- [ ] Power & heat shows the firmware's PL1 and PL2 under "In effect now". Write them down.
+- [ ] Choose "Max performance" and confirm: "In effect now" shows 28 W and 40 W, and the same under
+      `cat /sys/class/powercap/intel-rapl:0/constraint_{0,1}_power_limit_uw`.
+- [ ] Run a one-thread load, then an all-core load, and compare "Held back by" and the clock with Default.
+- [ ] Choose Default: the firmware's numbers come back. If a limit can't be changed, an error names the file.
+
 Disconnect warning (only if the base really drops)
 - [ ] The notification "GPU disconnected, save your work and reboot." appears.
       `journalctl -u surface-companion-watch` shows it watching a PCIe port.

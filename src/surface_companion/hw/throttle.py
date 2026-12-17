@@ -1,7 +1,11 @@
 """Thermal limits for Intel Surfaces: the temperature the CPU throttles at, its power limits, and turbo.
 
-Only ever lowers them. The firmware's own values are recorded each boot before anything is written, and every
-setting is clamped to them, so the worst a setting can do is make the machine slower. The service re-checks every few
+By default this only lowers them: the firmware's own values are recorded each boot before anything is written, and
+every setting is clamped to them, so the worst a setting can do is make the machine slower.
+
+The power limits (not the temperature) can be raised past the firmware's, as an opt-in per power source: the "Max
+performance" preset, or a custom setting with "raise" on. Even then they stop at CEILING, and the throttle temperature
+never goes above the firmware's, so the CPU's own thermal protection is untouched. The service re-checks every few
 seconds because thermald, the firmware or a resume can put other values back; that also follows plugging in.
 """
 from __future__ import annotations
@@ -12,7 +16,11 @@ from pathlib import Path
 
 from .. import automation, sysfs
 
-PRESETS = {"default": "Default", "balanced": "Balanced", "cool": "Cool", "quiet": "Quiet", "custom": "Custom"}
+PRESETS = {"default": "Default", "balanced": "Balanced", "cool": "Cool", "quiet": "Quiet", "max": "Max performance",
+           "custom": "Custom"}
+# The most the power limits can be raised to, in watts: sustained and burst. A machine whose firmware already uses more
+# keeps its own. The i7-8650U's configurable TDP-up is 25 W.
+CEILING = {"pl1": 28, "pl2": 40}
 #          °C below factory, share of factory sustained power, share of burst power, turbo
 _SHAPE = {"balanced": (5, 0.80, 0.70, True), "cool": (12, 0.60, 0.45, True), "quiet": (18, 0.40, 0.30, False)}
 SOURCES = ("ac", "battery")
@@ -109,12 +117,24 @@ def ranges(fac: dict) -> dict:
             "turbo": None if fac["no_turbo"] is None else not fac["no_turbo"]}
 
 
+def ceiling(top: dict) -> dict:
+    """How high each power limit may go when raising is allowed: the ceiling, or the firmware's own if that is higher."""
+    return {k: None if top[k] is None else max(top[k], CEILING[k]) for k in ("pl1", "pl2")}
+
+
+def raises(setting: dict) -> bool:
+    return setting.get("preset") == "max" or (setting.get("preset") == "custom" and bool(setting.get("raise")))
+
+
 def resolve(setting: dict, top: dict) -> dict:
-    """A preset or custom setting as numbers, never above the factory's."""
+    """A preset or custom setting as numbers: never above the factory's, except the power limits when raising is on."""
     preset = setting.get("preset", "default")
     if preset == "default":
         return dict(top)
-    if preset == "custom":
+    cap = {**top, **ceiling(top)} if raises(setting) else top
+    if preset == "max":
+        want = {"temp": top["temp"], "pl1": cap["pl1"], "pl2": cap["pl2"], "turbo": True}
+    elif preset == "custom":
         want = {k: setting.get(k, top[k]) for k in ("temp", "pl1", "pl2", "turbo")}
     else:
         below, a, b, turbo = _SHAPE[preset]
@@ -123,8 +143,8 @@ def resolve(setting: dict, top: dict) -> dict:
 
     def clamp(v, lo, hi):
         return None if hi is None else max(min(lo, hi), min(int(v), hi))
-    out = {"temp": clamp(want["temp"], MIN_TEMP, top["temp"]), "pl1": clamp(want["pl1"], MIN_WATTS, top["pl1"])}
-    out["pl2"] = clamp(want["pl2"], out["pl1"] or MIN_WATTS, top["pl2"])
+    out = {"temp": clamp(want["temp"], MIN_TEMP, top["temp"]), "pl1": clamp(want["pl1"], MIN_WATTS, cap["pl1"])}
+    out["pl2"] = clamp(want["pl2"], out["pl1"] or MIN_WATTS, cap["pl2"])
     out["turbo"] = None if top["turbo"] is None else bool(want["turbo"]) and top["turbo"]
     return out
 
@@ -207,10 +227,12 @@ def apply(source: str | None = None) -> list[str]:
     else:
         if v["temp"] is not None:
             _put(_tcc(), _tjmax() - v["temp"], errors)
+        cap = ceiling(top) if raises(wanted) else {}
         for kind, files in _limits().items():
             for f in files:
                 if v[kind] is not None and fac["files"].get(f):
-                    _put(f, min(v[kind] * 1_000_000, fac["files"][f]), errors)
+                    hi = max(fac["files"][f], (cap.get(kind) or 0) * 1_000_000)
+                    _put(f, min(v[kind] * 1_000_000, hi), errors)
         if v["turbo"] is not None:
             _put(NO_TURBO, 0 if v["turbo"] else 1, errors)
     if not s["changed"]:
@@ -226,7 +248,7 @@ def configure(source: str, setting: dict) -> None:
         raise RuntimeError("This device doesn't let Linux change its thermal limits")
     s = load()
     factory(s)                      # record the firmware's values before the first write
-    s[source] = {k: setting[k] for k in ("preset", "temp", "pl1", "pl2", "turbo") if k in setting}
+    s[source] = {k: setting[k] for k in ("preset", "temp", "pl1", "pl2", "turbo", "raise") if k in setting}
     s["changed"] = True
     save(s)
     errors = apply()
@@ -240,7 +262,7 @@ def state() -> dict:
     s = load()
     fac = s["factory"] if s["factory"] and s["boot"] == _boot_id() else _read_hardware()
     top = ranges(fac)
-    return {"supported": True, "factory": top, "source": current_source(), "presets": PRESETS,
+    return {"supported": True, "factory": top, "ceiling": ceiling(top), "source": current_source(), "presets": PRESETS,
             "settings": {k: s[k] for k in SOURCES},
             "values": {k: resolve(s[k], top) for k in SOURCES},
             "now": ranges(_read_hardware())}

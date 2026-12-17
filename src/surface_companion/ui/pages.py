@@ -482,8 +482,9 @@ class PerformancePage(Page):
         self.body.addWidget(self.auto_card)
         self.body.addWidget(self.unavailable)
         self.limits_card = Card("Thermal limits")
-        self.limits_card.add(label("Run cooler and quieter by lowering the CPU's limits. Nothing here can go above "
-                                   "what the firmware set.", "muted"))
+        self.limits_card.add(label("Run cooler and quieter by lowering the CPU's limits. The throttle temperature never "
+                                   "goes above what the firmware set; the power limits can, only if you allow it "
+                                   "below.", "muted"))
         self.lim_source = QComboBox()
         self.lim_source.addItem("Plugged in", "ac")
         self.lim_source.addItem("On battery", "battery")
@@ -503,6 +504,10 @@ class PerformancePage(Page):
         self.lim_turbo = Toggle()
         self.lim_turbo.clicked.connect(lambda _on: self._custom_changed())
         self.limits_card.add(Row("Turbo boost", "", self.lim_turbo))
+        self.lim_raise = Toggle()
+        self.lim_raise.clicked.connect(self._raise_clicked)
+        self.limits_card.add(Row("Allow power above the firmware's", "More speed under load, more heat and battery use. "
+                                 "Stops at a fixed ceiling; the throttle temperature is not raised.", self.lim_raise))
         self.lim_now = label("", "muted")
         self.limits_card.add(self.lim_now)
         self.limits_card.hide()
@@ -555,13 +560,19 @@ class PerformancePage(Page):
         src = self.lim_source.currentData()
         top, v = s["factory"], s["values"][src]
         self.lim_preset.setCurrentIndex(max(0, self.lim_preset.findData(s["settings"][src]["preset"])))
+        setting = s["settings"][src]
+        raising = setting["preset"] == "max" or (setting["preset"] == "custom" and bool(setting.get("raise")))
+        ceil = s.get("ceiling") or {}
         for key, sl in self.lim_sliders.items():
+            hi = ceil.get(key) if raising and ceil.get(key) else top[key]
             sl.setEnabled(top[key] is not None)
             if top[key] is not None:
                 sl.slider.blockSignals(True)        # a new range can move the handle: that isn't a choice
-                sl.slider.setRange(min(60 if key == "temp" else 5, top[key]), top[key])
+                sl.slider.setRange(min(60 if key == "temp" else 5, hi), hi)
                 sl.slider.blockSignals(False)
                 sl.set_value(v[key])
+        self.lim_raise.setChecked(raising)
+        self.lim_raise.setEnabled(setting["preset"] != "max" and bool(ceil.get("pl1")))
         self.lim_turbo.setEnabled(bool(top["turbo"]))
         self.lim_turbo.setChecked(bool(v["turbo"]))
         now = s["now"]
@@ -573,15 +584,33 @@ class PerformancePage(Page):
         self.b.call("set_throttle", {"source": self.lim_source.currentData(), "setting": setting},
                     ok=lambda _: self.load_limits(), err=lambda m: (self.win.toast(m), self.load_limits()))
 
+    RAISE_WARNING = ("This lets the CPU use more power than the firmware allows, up to {pl1} W sustained and {pl2} W "
+                     "burst. It makes the CPU run hotter and use more battery while it works hard, and on a Surface "
+                     "Book the CPU and the NVIDIA GPU share cooling. The throttle temperature stays where the firmware "
+                     "set it, so the CPU still protects itself. You can switch it off here at any time.")
+
+    def _confirm_raise(self) -> bool:
+        c = (self._limits or {}).get("ceiling") or {}
+        return confirm(self, "Allow more power than the firmware?", self.RAISE_WARNING.format(pl1=c.get("pl1"), pl2=c.get("pl2")),
+                       "", "Allow")
+
     def _preset_chosen(self, _i):
         key = self.lim_preset.currentData()
-        if key == "custom":
+        if key == "max" and not self._confirm_raise():
+            self._show_limits()                     # put the box back on what is really set
+        elif key == "custom":
             self._custom_changed()
         else:
             self._set_limits({"preset": key})
 
+    def _raise_clicked(self, on):
+        if on and not self._confirm_raise():
+            self._show_limits()
+            return
+        self._custom_changed()
+
     def _custom_changed(self):
-        setting = {"preset": "custom", "turbo": self.lim_turbo.isChecked()}
+        setting = {"preset": "custom", "turbo": self.lim_turbo.isChecked(), "raise": self.lim_raise.isChecked()}
         setting.update({k: sl.slider.value() for k, sl in self.lim_sliders.items() if sl.isEnabled()})
         self._set_limits(setting)
 

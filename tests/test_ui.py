@@ -587,3 +587,44 @@ def test_fixes_page_shows_conflicts_without_an_apply_button_and_the_software_pag
     assert any("surface-dtx-userd (lane): inactive" in t for t in texts)
     assert "Enable services" in [b.text() for b in sw.comp_rows.parentWidget().findChildren(QPushButton)]
     w.close()
+
+
+def test_power_limits_card_asks_before_raising_and_widens_the_sliders(monkeypatch):
+    """Max performance and the raise switch ask first; a "no" leaves the setting alone; a "yes" sends it."""
+    import types
+    app = _app()
+    from surface_companion.ui import pages
+    sent = []
+    backend = types.SimpleNamespace(call=lambda action, args=None, ok=None, err=None: sent.append((action, args)))
+    win = types.SimpleNamespace(backend=backend, toast=lambda m: None, goto=lambda k: None, register=lambda *a, **k: None)
+    page = pages.PerformancePage(win)
+    state = {"supported": True, "source": "ac", "presets": {}, "factory": {"temp": 90, "pl1": 15, "pl2": 25, "turbo": True},
+             "ceiling": {"pl1": 28, "pl2": 40}, "now": {"temp": 90, "pl1": 15, "pl2": 25, "turbo": True},
+             "settings": {"ac": {"preset": "default"}, "battery": {"preset": "default"}},
+             "values": {"ac": {"temp": 90, "pl1": 15, "pl2": 25, "turbo": True},
+                        "battery": {"temp": 90, "pl1": 15, "pl2": 25, "turbo": True}}}
+    page._got_limits(state)
+    assert page.lim_sliders["pl1"].slider.maximum() == 15 and page.lim_raise.isEnabled() and not page.lim_raise.isChecked()
+    assert page.lim_preset.findData("max") >= 0
+    sent.clear()
+    monkeypatch.setattr(pages, "confirm", lambda *a, **k: False)
+    page.lim_preset.setCurrentIndex(page.lim_preset.findData("max"))
+    page._preset_chosen(0)
+    assert sent == [] and page.lim_preset.currentData() == "default"          # declined: nothing sent, box put back
+    monkeypatch.setattr(pages, "confirm", lambda *a, **k: True)
+    page.lim_preset.setCurrentIndex(page.lim_preset.findData("max"))
+    page._preset_chosen(0)
+    assert sent == [("set_throttle", {"source": "ac", "setting": {"preset": "max"}})]
+    sent.clear()
+    state["settings"]["ac"] = {"preset": "max"}
+    state["values"]["ac"] = {"temp": 90, "pl1": 28, "pl2": 40, "turbo": True}
+    page._got_limits(state)
+    assert page.lim_sliders["pl1"].slider.maximum() == 28 and page.lim_sliders["pl2"].slider.maximum() == 40
+    assert page.lim_raise.isChecked() and not page.lim_raise.isEnabled()
+    state["settings"]["ac"] = {"preset": "custom", "pl1": 20, "pl2": 30, "raise": True}
+    state["values"]["ac"] = {"temp": 90, "pl1": 20, "pl2": 30, "turbo": True}
+    page._got_limits(state)
+    page.lim_raise.setChecked(False)
+    page._raise_clicked(False)                                                # turning it off never asks
+    assert sent[-1][1]["setting"]["raise"] is False
+    app.processEvents()

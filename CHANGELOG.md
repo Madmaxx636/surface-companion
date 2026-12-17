@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+Not run on a real Surface Book 2 yet; see [the hardware checklist](docs/HARDWARE-TESTS.md).
+
+- **Power limits can go up as well as down (opt-in).** Performance → Power & heat has a new "Max performance" preset
+  and an "Allow power above the firmware's" switch, per power source. Both ask first. They raise the sustained and
+  burst power limits (PL1 and PL2) to at most 28 W and 40 W, or to what the firmware already uses if that is higher.
+  The throttle temperature is never raised, so the CPU still protects itself. If the firmware locks a limit, the
+  error says so. Default still leaves everything as the firmware set it.
+- **Surface Book 2: CPU stuck below 2 GHz under load.** The firmware sets the CPU's peak current limit (PL4, MSR
+  0x601) lower than the power limits and Linux never raises it. A new opt-in fix raises it to 30 W (pick 15 to 40),
+  at every boot and after sleep. It changes only the limit field of the register and does nothing if the register
+  reports itself locked. It makes the CPU hotter, so it is off by default and unticked in first-run setup. Undo puts
+  the original value back.
+  - Secure Boot off: uses msr-tools (installed if missing) and a small boot-and-resume service.
+  - Secure Boot on: the kernel forbids writing CPU registers from user space, so a tiny DKMS kernel module does the
+    write instead. It needs a signing key that is enrolled in the firmware (the NVIDIA driver setup creates one).
+  - Optional and separate: add `msr.allow_writes=on` to the kernel command line to silence the kernel's harmless
+    "unrecognized MSR write" warning.
+  - Known gap: that bits 12:0 hold the limit comes from the Linux RAPL driver, and the lock bit (31) is a precaution;
+    the public Intel manual does not document this register.
 ## 0.11.1
 
 - **Updates from the app store:** installing this package adds the project's signed update repository, so Discover or

@@ -93,3 +93,69 @@ def test_unsupported_device(root, tmp_path, monkeypatch):
     assert throttle.state() == {"supported": False} and throttle.apply() == []
     with pytest.raises(RuntimeError):
         throttle.configure("ac", {"preset": "cool"})
+
+
+# ------------------------------------------------------------------ raising the power limits (opt-in, capped)
+
+@pytest.fixture
+def low(hw):
+    """A firmware that leaves the CPU at 15 W sustained and 25 W burst, like a Surface Book 2."""
+    put(hw, f"{R}/constraint_0_power_limit_uw", "15000000")
+    put(hw, f"{R}/constraint_1_power_limit_uw", "25000000")
+    return hw
+
+
+def test_max_performance_raises_the_power_limits_to_the_ceiling_and_keeps_the_temperature(low):
+    throttle.configure("ac", {"preset": "max"})
+    assert values() == (10, 28000000, 40000000, 0)               # temperature offset and turbo are the firmware's
+    st = throttle.state()
+    assert st["ceiling"] == {"pl1": 28, "pl2": 40} and st["values"]["ac"] == {"temp": 90, "pl1": 28, "pl2": 40, "turbo": True}
+
+
+def test_a_firmware_that_already_allows_more_keeps_its_own_values(hw):
+    throttle.configure("ac", {"preset": "max"})
+    assert values() == (10, 28000000, 61000000, 0)               # 25 W is raised to the ceiling; 61 W is already above it
+
+
+def test_custom_goes_above_the_firmware_only_when_raise_is_on_and_never_above_the_ceiling(low):
+    throttle.configure("ac", {"preset": "custom", "temp": 105, "pl1": 90, "pl2": 200, "turbo": True})
+    assert values() == (10, 15000000, 25000000, 0)               # raise is off: clamped to the firmware, as before
+    throttle.configure("ac", {"preset": "custom", "temp": 105, "pl1": 90, "pl2": 200, "turbo": True, "raise": True})
+    assert values() == (10, 28000000, 40000000, 0)               # raise is on: stops at the ceiling; temperature still capped
+    throttle.configure("ac", {"preset": "custom", "pl1": 20, "pl2": 30, "turbo": True, "raise": True})
+    assert values()[1:3] == (20000000, 30000000)
+
+
+def test_the_other_presets_ignore_raise(low):
+    throttle.configure("ac", {"preset": "balanced", "raise": True})
+    assert values()[1] <= 15000000
+
+
+def test_default_puts_the_firmware_values_back_and_a_restart_forgets_the_raise(low):
+    throttle.configure("ac", {"preset": "max"})
+    throttle.configure("ac", {"preset": "default"})
+    assert values() == (10, 15000000, 25000000, 0)
+    throttle.configure("ac", {"preset": "max"})
+    put(low, f"{R}/constraint_0_power_limit_uw", "15000000")       # the firmware puts its value back
+    throttle.apply()
+    assert values()[1] == 28000000
+
+
+def test_the_raise_applies_per_power_source(low, monkeypatch):
+    throttle.configure("ac", {"preset": "max"})
+    assert values()[1] == 28000000
+    monkeypatch.setattr(throttle.automation, "on_ac", lambda: False)
+    throttle.apply()                                              # on battery the setting is still Default
+    assert values()[1:3] == (15000000, 25000000)
+
+
+def test_a_limit_the_firmware_locks_is_reported_not_hidden(low, monkeypatch):
+    real = sysfs.write
+
+    def locked(path, value):
+        if "constraint_0" in str(path):
+            raise PermissionError(1, "Operation not permitted")
+        real(path, value)
+    monkeypatch.setattr(sysfs, "write", locked)
+    with pytest.raises(RuntimeError, match="Some limits couldn't be changed"):
+        throttle.configure("ac", {"preset": "max"})

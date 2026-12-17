@@ -94,6 +94,8 @@ def summarize(data: dict) -> dict:
 
 
 # What every supported Surface gets; a component a model or distribution can't use is skipped by the planner.
+# Optional fixes the wizard offers, unticked. Both CPU-limit fixes make the machine hotter, so nobody gets them by accident.
+OPT_IN_SETUP = ("pl4-current-limit", "pl4-current-limit-module")
 BASE_COMPONENTS = ("kernel", "iptsd", "libwacom", "secureboot", "control", "thermald", "dtx")
 
 
@@ -131,6 +133,10 @@ def setup_items(summary: dict) -> list[dict]:
     for f in s["recommended_fixes"]:
         if f["scope"] == "system" and f["applicable"]:
             items.append({"id": "fix-" + f["id"], "title": f["title"], "why": f["summary"],
+                          "action": "apply_fix", "args": {"id": f["id"]}})
+    for f in s["optional_fixes"]:                    # opt-in: offered, never ticked for you, always asked about
+        if f["id"] in OPT_IN_SETUP and f["scope"] == "system" and f["applicable"]:
+            items.append({"id": "fix-" + f["id"], "title": f["title"], "why": f["summary"], "optional": True,
                           "action": "apply_fix", "args": {"id": f["id"]}})
     return items
 
@@ -420,7 +426,7 @@ class WelcomeWizard(QDialog):
             return
         for it in self.items:
             cb = QCheckBox(it["title"])
-            cb.setChecked(True)
+            cb.setChecked(not it.get("optional"))
             cb.toggled.connect(self._refresh_setup_button)
             c = Card()
             c.add(cb)
@@ -454,13 +460,13 @@ class WelcomeWizard(QDialog):
             return
         results, everything = [], False
         for it in todo:
-            if not everything:
+            if not everything or it.get("optional"):     # "Apply all" never covers an opt-in step
                 answer = ask_step(self, it["title"], it["why"])
                 if answer == "stop":
                     break
                 if answer == "skip":
                     continue
-                everything = answer == "all"
+                everything = everything or (answer == "all" and not it.get("optional"))
             if it["action"] == "nvidia":
                 self.win.install_nvidia()          # has its own confirmation, and a terminal when it must ask things
                 continue
