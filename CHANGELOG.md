@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.13.0
 
 - **Steam in gamescope, with FSR for every game (opt-in).** Cores & graphics has a new "Steam with upscaling"
   card, and the Fixes page has matching fixes (one installs gamescope). When on, Steam's menu entry starts Steam
