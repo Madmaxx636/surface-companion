@@ -187,7 +187,8 @@ def command(cfg: dict, steam: list[str], native: tuple[int, int] | None, gamesco
     if native:
         w, h = render_size(native, cfg["scale"])
         cmd += ["-W", str(native[0]), "-H", str(native[1]), "-w", str(w), "-h", str(h)]
-    cmd += ["-f", "-e", "-F", cfg["filter"]]
+    # -e turns on gamescope's Steam integration, and with it Steam opens in Big Picture; the normal window leaves it out
+    cmd += ["-f", *(["-e"] if cfg["mode"] == "bigpicture" else []), "-F", cfg["filter"]]
     if cfg["filter"] in ("fsr", "nis"):
         cmd += ["--sharpness", str(20 - cfg["sharpness"])]            # gamescope counts 0 as the sharpest
     if cfg["fps_limit"]:

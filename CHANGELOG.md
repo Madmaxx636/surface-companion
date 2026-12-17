@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: "Normal Steam window" still opened Big Picture.** gamescope's Steam integration switch (`-e`), which makes
+  Steam open in Big Picture, is now only used in Big Picture mode.
 ## 0.13.1
 
 - **Steam upscaling has an automatic mode, on by default.** It looks at the graphics chip (NVIDIA generation, or the

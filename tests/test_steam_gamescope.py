@@ -62,6 +62,8 @@ def test_command_options_follow_the_settings():
     cmd = steamgs.command(cfg, ["steam"], (1920, 1080), mango=True)
     assert "--sharpness" not in cmd and "--framerate-limit" in cmd and "--mangoapp" in cmd
     assert cmd[cmd.index("--") + 1:] == ["steam"]
+    assert "-e" not in cmd                                  # Steam integration would open Big Picture
+    assert "-e" in steamgs.command({**cfg, "mode": "bigpicture"}, ["steam"], (1920, 1080))
     assert "--mangoapp" not in steamgs.command(cfg, ["steam"], (1920, 1080), mango=False)
 
 
