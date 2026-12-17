@@ -180,7 +180,7 @@ def render_size(native: tuple[int, int], scale) -> tuple[int, int]:
 # ------------------------------------------------------------------ the command
 
 def command(cfg: dict, steam: list[str], native: tuple[int, int] | None, gamescope: str = "gamescope",
-            mango: bool = False) -> list[str]:
+            mango: bool = False, desktop: str = "") -> list[str]:
     """The full command line: gamescope with the chosen scaling, then Steam."""
     cfg = effective(cfg, native)
     cmd = [gamescope]
@@ -198,6 +198,11 @@ def command(cfg: dict, steam: list[str], native: tuple[int, int] | None, gamesco
     inner = list(steam) or ["steam"]
     if cfg["mode"] == "bigpicture" and "-gamepadui" not in inner:
         inner.insert(1, "-gamepadui")
+    if cfg["mode"] == "desktop":
+        # gamescope tells its programs they are in a game-console session (XDG_CURRENT_DESKTOP=gamescope and
+        # GAMESCOPE_WAYLAND_DISPLAY), and Steam answers by opening Big Picture. Give it back the real desktop's name.
+        inner = ["env", "-u", "GAMESCOPE_WAYLAND_DISPLAY", *([f"XDG_CURRENT_DESKTOP={desktop}"] if desktop else []),
+                 *inner]
     return cmd + ["--"] + inner
 
 
@@ -214,7 +219,8 @@ def plan(steam: list[str], env: dict | None = None) -> list[str]:
     if (not cfg["enabled"] or gs is None or "-silent" in steam or env.get("GAMESCOPE_WAYLAND_DISPLAY")
             or steam_running()):
         return steam
-    return command(cfg, steam, native_size(), gs, mango=sysfs.have("mangoapp"))
+    return command(cfg, steam, native_size(), gs, mango=sysfs.have("mangoapp"),
+                   desktop=env.get("XDG_CURRENT_DESKTOP", ""))
 
 
 def main(argv: list[str] | None = None) -> int:

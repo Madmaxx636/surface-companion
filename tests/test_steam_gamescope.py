@@ -61,7 +61,9 @@ def test_command_options_follow_the_settings():
     cfg = {**steamgs.DEFAULTS, "auto": False, "filter": "nearest", "fps_limit": 40, "overlay": True, "mode": "desktop"}
     cmd = steamgs.command(cfg, ["steam"], (1920, 1080), mango=True)
     assert "--sharpness" not in cmd and "--framerate-limit" in cmd and "--mangoapp" in cmd
-    assert cmd[cmd.index("--") + 1:] == ["steam"]
+    assert cmd[cmd.index("--") + 1:] == ["env", "-u", "GAMESCOPE_WAYLAND_DISPLAY", "steam"]
+    inner = steamgs.command(cfg, ["steam"], (1920, 1080), desktop="KDE")
+    assert inner[inner.index("--") + 1:] == ["env", "-u", "GAMESCOPE_WAYLAND_DISPLAY", "XDG_CURRENT_DESKTOP=KDE", "steam"]
     assert "-e" not in cmd                                  # Steam integration would open Big Picture
     assert "-e" in steamgs.command({**cfg, "mode": "bigpicture"}, ["steam"], (1920, 1080))
     assert "--mangoapp" not in steamgs.command(cfg, ["steam"], (1920, 1080), mango=False)
@@ -262,3 +264,12 @@ def test_a_symlink_the_user_made_is_left_alone(home):
     link.symlink_to(target)
     steamgs.set_enabled(True)
     assert link.is_symlink() and target.read_text() == "[Desktop Entry]\nExec=mine\n"
+
+
+def test_normal_window_mode_hides_the_gamescope_session_from_steam(home):
+    steamgs.configure(enabled=True, auto=False, mode="desktop")
+    run = steamgs.plan(["/usr/bin/steam"], env={"XDG_CURRENT_DESKTOP": "KDE"})
+    assert run[run.index("--") + 1:] == ["env", "-u", "GAMESCOPE_WAYLAND_DISPLAY", "XDG_CURRENT_DESKTOP=KDE",
+                                         "/usr/bin/steam"]
+    steamgs.configure(mode="bigpicture")
+    assert "env" not in steamgs.plan(["/usr/bin/steam"], env={"XDG_CURRENT_DESKTOP": "KDE"})
