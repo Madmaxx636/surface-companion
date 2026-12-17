@@ -136,6 +136,8 @@ class TuningPage(Page):
                                                   ok=lambda _: self._fill_steam()))
         self.gs_on = Toggle()
         self.gs_on.clicked.connect(lambda: self._steam_set(enabled=self.gs_on.isChecked()))
+        self.gs_auto = Toggle()
+        self.gs_auto.clicked.connect(lambda: self._steam_set(auto=self.gs_auto.isChecked()))
         self.gs_scale = self._steam_combo(steamgs.SCALE_LABELS, "scale")
         self.gs_filter = self._steam_combo(steamgs.FILTERS, "filter")
         self.gs_mode = self._steam_combo(steamgs.MODES, "mode")
@@ -151,6 +153,10 @@ class TuningPage(Page):
         self.gs_card.add(self.gs_install)
         self.gs_card.add(Row("Run Steam in gamescope", "Turns the whole thing on or off. When on, Steam's menu entry starts Steam inside gamescope, and every game started from Steam gets the settings below. Off puts the menu entry back.",
                              self.gs_on))
+        self.gs_card.add(Row("Pick the best settings for this computer",
+                             "Looks at the graphics chip and the screen and chooses the game resolution and scaler, "
+                             "the way the Steam Deck is tuned for its screen. This is upscaling only (FSR); it does "
+                             "not make extra frames. Switch it off to choose yourself.", self.gs_auto))
         self.gs_card.add(Row("Game resolution", "The size games draw at, as a share of the screen's width and height. Smaller is faster but softer. Quality (67%) suits most games; Performance (50%) is for the heaviest. Native draws at full size and does no upscaling.",
                              self.gs_scale))
         self.gs_card.add(Row("Scaler", "How the smaller picture is stretched up. FSR (AMD) works on any chip and is the usual choice. NIS is NVIDIA's version and is a little softer. Smooth blurs the picture; Sharp pixels keeps hard edges and suits pixel-art games.", self.gs_filter))
@@ -185,13 +191,18 @@ class TuningPage(Page):
         self.gs_on.setEnabled(have)
         self.gs_status.setText("" if have else "gamescope isn't installed yet.")
         self.gs_on.set_silently(cfg["enabled"])
+        self.gs_auto.set_silently(cfg["auto"])
+        for w in (self.gs_scale, self.gs_filter, self.gs_sharp):
+            w.setEnabled(not cfg["auto"])
         for box, key in ((self.gs_scale, "scale"), (self.gs_filter, "filter"), (self.gs_mode, "mode")):
             box.setCurrentIndex(max(0, box.findData(cfg[key])))
         self.gs_fps.setCurrentIndex(steamgs.FPS_CAPS.index(cfg["fps_limit"]))
         self.gs_sharp.setValue(cfg["sharpness"])
         self.gs_overlay.set_silently(cfg["overlay"])
         native = steamgs.native_size()
-        if have and native and cfg["scale"] != "native":
+        if have and native and cfg["auto"]:
+            self.gs_status.setText(steamgs.describe_auto(native))
+        elif have and native and cfg["scale"] != "native":
             w, h = steamgs.render_size(native, cfg["scale"])
             self.gs_status.setText(f"Screen {native[0]}×{native[1]}; games draw at {w}×{h}.")
 

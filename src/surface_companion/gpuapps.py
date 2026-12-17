@@ -76,6 +76,14 @@ def _ours(path: Path) -> bool:
         return False
 
 
+def _steams_link(path: Path) -> bool:
+    """A symlink that Steam's own installer made (or that points nowhere): safe to replace with our entry."""
+    try:
+        return path.is_symlink() and (not path.exists() or "/.steam/" in str(path.resolve()))
+    except OSError:
+        return True
+
+
 def apps() -> list[dict]:
     """Apps that show in the menu, games first, with the chip each one will start on."""
     chosen = settings()["apps"]
@@ -89,7 +97,7 @@ def apps() -> list[dict]:
         mine = user_dir() / f"{app_id}.desktop"
         out.append({"id": app_id, "name": _value(text, "Name") or app_id, "game": game,
                     "gpu": chosen.get(app_id, default), "default": default,
-                    "yours": mine.exists() and not _ours(mine)})
+                    "yours": (mine.exists() or mine.is_symlink()) and not _ours(mine) and not _steams_link(mine)})
     return sorted(out, key=lambda a: (not a["game"], a["name"].lower()))
 
 
@@ -130,6 +138,8 @@ def sync() -> int:
             changed += 1
     for app_id, text in want.items():
         f = folder / f"{app_id}.desktop"
+        if f.is_symlink():                       # Steam's own link, often broken: writing through it fails
+            f.unlink()
         if not f.exists() or f.read_text(errors="replace") != text:
             folder.mkdir(parents=True, exist_ok=True)
             f.write_text(text)

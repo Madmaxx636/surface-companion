@@ -8,6 +8,7 @@ from PyQt6.QtCore import QObject, QTimer, pyqtSlot
 from PyQt6.QtDBus import QDBusConnection
 from PyQt6.QtWidgets import QApplication
 
+from .. import selfupdate
 from . import theme
 from .backend import Backend
 from .main import MainWindow
@@ -54,6 +55,11 @@ def main(argv=None) -> int:
     gpu_timer.timeout.connect(win.watch_gpu_apps)
     gpu_timer.start()
     QTimer.singleShot(5000, win.watch_gpu_apps)
+    if selfupdate.running_from_package():
+        watcher = selfupdate.Watcher()
+        update_timer = QTimer(win, interval=10000)
+        update_timer.timeout.connect(lambda: watcher.check() and selfupdate.restart(win.isVisible()))
+        update_timer.start()
     if not os.environ.get("SC_SKIP_WELCOME"):
         QTimer.singleShot(600, win.maybe_first_run)
     return app.exec()

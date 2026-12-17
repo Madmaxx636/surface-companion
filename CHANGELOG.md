@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **Steam upscaling has an automatic mode, on by default.** It looks at the graphics chip (NVIDIA generation, or the
+  built-in Intel graphics) and the screen's size, and picks the game resolution and FSR scaling for them, the way
+  the Steam Deck is tuned for its own screen. It is upscaling only; it doesn't make extra frames. The card says what
+  it picked. Turn it off to choose the resolution and scaler yourself. Anyone who had saved manual choices keeps
+  them in the file but gets the automatic pick until they switch it off.
+- **Fixed: turning Steam upscaling on failed with "No such file or directory: ~/.local/share/applications/steam.desktop".**
+  Steam's own installer leaves a broken link at that path. It is now replaced; a link you made yourself is left alone.
+- **The open window restarts itself after an update.** Once the package manager has finished and the installed
+  version differs from the one running, the app restarts into the new version (back in the tray if it was hidden).
+  A copy run from a source checkout is never restarted.
 ## 0.13.0
 
 - **Steam in gamescope, with FSR for every game (opt-in).** Cores & graphics has a new "Steam with upscaling"

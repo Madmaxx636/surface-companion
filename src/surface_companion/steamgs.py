@@ -30,7 +30,7 @@ FILTERS = {"fsr": "AMD FSR", "nis": "NVIDIA image scaling (NIS)", "linear": "Smo
            "nearest": "Sharp pixels (nearest)"}
 MODES = {"bigpicture": "Big Picture (recommended)", "desktop": "Normal Steam window"}
 FPS_CAPS = (0, 30, 40, 60)
-DEFAULTS = {"enabled": False, "scale": "quality", "filter": "fsr", "sharpness": 15, "fps_limit": 0,
+DEFAULTS = {"enabled": False, "auto": True, "scale": "quality", "filter": "fsr", "sharpness": 15, "fps_limit": 0,
             "overlay": False, "mode": "bigpicture"}
 
 
@@ -116,9 +116,64 @@ def native_size() -> tuple[int, int] | None:
     return min(found)[1] if found else None
 
 
-def render_size(native: tuple[int, int], scale: str) -> tuple[int, int]:
-    """The game resolution for a scale: the same shape as the screen, rounded to even numbers."""
-    f = SCALES.get(scale, 1.0)
+def _cpu_model() -> str:
+    for line in (sysfs.read("/proc/cpuinfo", "") or "").splitlines():
+        if line.startswith("model name"):
+            return line.split(":", 1)[1].strip()
+    return ""
+
+
+def hardware_budget() -> tuple[float, str]:
+    """How many million pixels this machine can draw comfortably in a game, and a plain name for why.
+
+    Steam games run on the NVIDIA GPU when there is one that works; otherwise on the built-in graphics. The numbers
+    are deliberately cautious (a 1050-class chip is about 1.6 million pixels, a little over 1440x1080)."""
+    from .hw import book
+    g = book.dgpu()
+    if g and g.get("driver") == "nvidia":
+        dev = g.get("device_id") or 0
+        if dev >= 0x2000:
+            return 3.7, "newer NVIDIA graphics"
+        if dev >= 0x1e00:
+            return 2.3, "NVIDIA Turing-class graphics"
+        return 1.6, "NVIDIA Pascal-class graphics"
+    model = _cpu_model()
+    m = re.search(r"\b(?:i[3579]-)?(\d{1,2})\d{3}(G\d|U|H|P|HQ|K)?\b", model)
+    if "Intel" in model and m and re.search(r"G\d", model):
+        return 1.0, "Intel Iris Plus / Xe graphics"
+    if "Intel" in model:
+        return 0.6, "Intel UHD graphics"
+    return 0.9, "this graphics chip"
+
+
+def auto_scale(native: tuple[int, int]) -> tuple[float, str]:
+    """The share of the screen to draw at: as many pixels as the hardware can handle, never above native or
+    below half the width (FSR gets soft past 2x)."""
+    budget, why = hardware_budget()
+    f = (budget * 1e6 / (native[0] * native[1])) ** 0.5
+    return max(0.5, min(1.0, round(f, 2))), why
+
+
+def effective(cfg: dict, native: tuple[int, int] | None) -> dict:
+    """The settings to run with: the saved ones, or in auto mode the hardware's pick for size, scaler and sharpness."""
+    if not cfg.get("auto") or not native:
+        return cfg
+    scale, _ = auto_scale(native)
+    return {**cfg, "scale": scale, "filter": "fsr" if scale < 1.0 else "linear", "sharpness": 15}
+
+
+def describe_auto(native: tuple[int, int]) -> str:
+    scale, why = auto_scale(native)
+    w, h = render_size(native, scale)
+    if scale >= 1.0:
+        return f"Auto: {why} can draw the full screen ({native[0]}×{native[1]}), so no upscaling is needed."
+    return (f"Auto: for {why}, games draw at {w}×{h} ({round(scale * 100)}%) and are scaled up to "
+            f"{native[0]}×{native[1]} with FSR.")
+
+
+def render_size(native: tuple[int, int], scale) -> tuple[int, int]:
+    """The game resolution for a scale (a name or a number): the screen's shape, rounded to even numbers."""
+    f = scale if isinstance(scale, (int, float)) else SCALES.get(scale, 1.0)
     return tuple(max(2, int(round(v * f / 2)) * 2) for v in native)       # type: ignore[return-value]
 
 
@@ -127,6 +182,7 @@ def render_size(native: tuple[int, int], scale: str) -> tuple[int, int]:
 def command(cfg: dict, steam: list[str], native: tuple[int, int] | None, gamescope: str = "gamescope",
             mango: bool = False) -> list[str]:
     """The full command line: gamescope with the chosen scaling, then Steam."""
+    cfg = effective(cfg, native)
     cmd = [gamescope]
     if native:
         w, h = render_size(native, cfg["scale"])

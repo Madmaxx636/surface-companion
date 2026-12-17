@@ -50,7 +50,7 @@ def test_native_size_ignores_disconnected_screens(home):
 # ------------------------------------------------------------------ the command
 
 def test_command_scales_up_with_fsr_to_the_native_mode():
-    cmd = steamgs.command(steamgs.DEFAULTS, ["/usr/games/steam", "%U"], (3000, 2000))
+    cmd = steamgs.command({**steamgs.DEFAULTS, "auto": False}, ["/usr/games/steam", "%U"], (3000, 2000))
     assert cmd[:11] == ["gamescope", "-W", "3000", "-H", "2000", "-w", "2010", "-h", "1340", "-f", "-e"]
     assert cmd[cmd.index("-F") + 1] == "fsr"
     assert cmd[cmd.index("--sharpness") + 1] == "5"                   # 15 of 20, counted from the sharpest end
@@ -58,7 +58,7 @@ def test_command_scales_up_with_fsr_to_the_native_mode():
 
 
 def test_command_options_follow_the_settings():
-    cfg = {**steamgs.DEFAULTS, "filter": "nearest", "fps_limit": 40, "overlay": True, "mode": "desktop"}
+    cfg = {**steamgs.DEFAULTS, "auto": False, "filter": "nearest", "fps_limit": 40, "overlay": True, "mode": "desktop"}
     cmd = steamgs.command(cfg, ["steam"], (1920, 1080), mango=True)
     assert "--sharpness" not in cmd and "--framerate-limit" in cmd and "--mangoapp" in cmd
     assert cmd[cmd.index("--") + 1:] == ["steam"]
@@ -66,7 +66,7 @@ def test_command_options_follow_the_settings():
 
 
 def test_command_without_a_known_screen_lets_gamescope_pick_the_size():
-    cmd = steamgs.command(steamgs.DEFAULTS, ["steam"], None)
+    cmd = steamgs.command({**steamgs.DEFAULTS, "auto": False}, ["steam"], None)
     assert "-W" not in cmd and "-w" not in cmd and "-f" in cmd
 
 
@@ -93,7 +93,7 @@ def test_nothing_changes_while_it_is_off(home):
 
 
 def test_when_on_steam_starts_inside_gamescope(home):
-    steamgs.configure(enabled=True)
+    steamgs.configure(enabled=True, auto=False)
     run = steamgs.plan(["/usr/games/steam"], env={})
     assert run[0] == "/usr/games/gamescope"
     assert run[run.index("--") + 1:] == ["/usr/games/steam", "-gamepadui"]
@@ -189,3 +189,74 @@ def test_the_wrapper_starts_the_command_it_is_given(home, monkeypatch):
     steamgs.configure(enabled=True)
     steamgs.main(["/usr/games/steam"])
     assert started[1][0] == "/usr/games/gamescope" and started[1][-2:] == ["/usr/games/steam", "-gamepadui"]
+
+
+# ------------------------------------------------------------------ auto mode and Steam's own link
+
+def pci(root, device, vendor="0x10de", driver=True):
+    put(root, "/sys/bus/pci/devices/0000:01:00.0/vendor", vendor + "\n")
+    put(root, "/sys/bus/pci/devices/0000:01:00.0/class", "0x030000\n")
+    put(root, "/sys/bus/pci/devices/0000:01:00.0/device", device + "\n")
+    if driver:
+        (root / "sys/bus/pci/devices/0000:01:00.0/driver").unlink(missing_ok=True)
+        (root / "sys/bus/pci/drivers/nvidia").mkdir(parents=True, exist_ok=True)
+        (root / "sys/bus/pci/devices/0000:01:00.0/driver").symlink_to(root / "sys/bus/pci/drivers/nvidia")
+
+
+def test_auto_is_on_by_default_and_follows_the_graphics_chip(home):
+    assert steamgs.settings()["auto"] is True
+    pci(home, "0x1c8d")                                   # the Surface Book 2's GTX 1050
+    scale, why = steamgs.auto_scale((3000, 2000))
+    assert 0.5 <= scale <= 0.55 and "Pascal" in why
+    pci(home, "0x2504")
+    assert steamgs.auto_scale((3000, 2000))[0] > 0.7      # a much stronger chip draws more
+
+
+def test_auto_without_a_discrete_gpu_uses_the_cpus_graphics(home):
+    put(home, "/proc/cpuinfo", "model name\t: Intel(R) Core(TM) i7-1065G7 CPU @ 1.30GHz\n")
+    scale, why = steamgs.auto_scale((2256, 1504))
+    assert "Iris" in why and 0.5 <= scale <= 0.6
+    put(home, "/proc/cpuinfo", "model name\t: Intel(R) Core(TM) i5-8350U CPU @ 1.70GHz\n")
+    assert steamgs.auto_scale((2256, 1504))[0] == 0.5     # never below half
+
+
+def test_auto_never_upscales_a_small_screen_that_the_chip_handles(home):
+    pci(home, "0x2504")
+    scale, _ = steamgs.auto_scale((1280, 800))
+    assert scale == 1.0
+    assert steamgs.effective(steamgs.DEFAULTS, (1280, 800))["filter"] == "linear"
+
+
+def test_auto_overrides_the_saved_size_and_scaler_but_off_does_not(home):
+    pci(home, "0x1c8d")
+    mine = {**steamgs.DEFAULTS, "auto": False, "scale": "ultra", "filter": "nis", "sharpness": 3}
+    assert steamgs.effective(mine, (3000, 2000)) == mine
+    on = steamgs.effective({**mine, "auto": True}, (3000, 2000))
+    assert on["filter"] == "fsr" and on["scale"] < 0.6
+    cmd = steamgs.command({**mine, "auto": True}, ["steam"], (3000, 2000))
+    assert cmd[cmd.index("-F") + 1] == "fsr" and cmd[cmd.index("-w") + 1] != "2310"
+
+
+def test_the_status_line_explains_what_auto_picked(home):
+    pci(home, "0x1c8d")
+    text = steamgs.describe_auto((3000, 2000))
+    assert "Pascal" in text and "3000×2000" in text and "FSR" in text
+
+
+def test_a_broken_link_from_steams_installer_does_not_stop_it(home):
+    link = gpuapps.user_dir() / "steam.desktop"
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to("/home/me/.steam/debian-installation/deb-installer/steam.desktop")      # points nowhere
+    assert [a for a in gpuapps.apps() if a["id"] == "steam"][0]["yours"] is False
+    steamgs.set_enabled(True)
+    assert not link.is_symlink() and "surface-companion-steam" in link.read_text()
+
+
+def test_a_symlink_the_user_made_is_left_alone(home):
+    target = home / "home/me/real.desktop"
+    put(home, "/home/me/real.desktop", "[Desktop Entry]\nExec=mine\n")
+    link = gpuapps.user_dir() / "steam.desktop"
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(target)
+    steamgs.set_enabled(True)
+    assert link.is_symlink() and target.read_text() == "[Desktop Entry]\nExec=mine\n"

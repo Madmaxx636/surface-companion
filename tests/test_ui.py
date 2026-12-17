@@ -647,7 +647,11 @@ def test_steam_gamescope_card_shows_the_settings_and_saves_changes(root, monkeyp
                                 goto=lambda k: None, register=lambda *a, **k: None, state={})
     page = tuning.TuningPage(win)
     page._fill_steam()
-    assert not page.gs_card.isHidden() and page.gs_scale.currentData() == "quality"
+    assert not page.gs_card.isHidden() and page.gs_auto.isChecked()
+    assert page.gs_status.text().startswith("Auto:") and not page.gs_scale.isEnabled()      # auto picks; boxes locked
+    page.gs_auto.setChecked(False)
+    page.gs_auto.clicked.emit()
+    assert page.gs_scale.isEnabled() and page.gs_scale.currentData() == "quality"
     assert "2010×1340" in page.gs_status.text()
     page.gs_scale.setCurrentIndex(page.gs_scale.findData("performance"))
     page.gs_scale.activated.emit(page.gs_scale.currentIndex())
