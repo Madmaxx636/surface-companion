@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.13.1
 
 - **Steam upscaling has an automatic mode, on by default.** It looks at the graphics chip (NVIDIA generation, or the
   built-in Intel graphics) and the screen's size, and picks the game resolution and FSR scaling for them, the way
