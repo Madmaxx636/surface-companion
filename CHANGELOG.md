@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.1
 
 - **The stutter recorder now reads the built-in Intel graphics.** It records their clock against the maximum and the
   reasons the chip gives for slowing down (power limits, temperature, current limits), and names them in the report.
