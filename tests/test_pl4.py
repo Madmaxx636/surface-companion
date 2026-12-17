@@ -14,6 +14,7 @@ from surface_companion.fixes.base import MARK, Ctx
 from surface_companion.pkg import distro as dist
 from surface_companion.ui import welcome
 
+DEFAULT_REG = 0x4000 | 35 * 8                       # what the default limit writes over the firmware value
 FIRMWARE = 0x4078                                  # limit field 120 (15 W) plus bit 14, which must survive
 
 
@@ -98,8 +99,8 @@ def test_only_bits_12_to_0_change_and_everything_else_is_kept():
 
 def test_the_limit_is_clamped_to_15_to_40_watts():
     assert pl4.new_value(0, 5) == 15 * 8 and pl4.new_value(0, 400) == 40 * 8
-    assert [pl4.watts_from({"choice": x}) for x in ("30", "1", "99", "abc", " 25 ")] == [30, 15, 40, 30, 25]
-    assert pl4.watts_from({}) == 30
+    assert [pl4.watts_from({"choice": x}) for x in ("30", "1", "99", "abc", " 25 ")] == [30, 15, 40, 35, 25]
+    assert pl4.watts_from({}) == pl4.WATTS_DEFAULT == 35
 
 
 def test_a_locked_register_is_never_changed():
@@ -114,7 +115,7 @@ def test_secure_boot_off_offers_only_the_msr_tools_fix_and_never_by_itself(root,
     assert "pl4-current-limit" in r and "pl4-current-limit-module" not in r
     assert r["pl4-current-limit"]["level"] == "optional" and r["pl4-current-limit"]["status"] == "available"
     assert "hotter" in r["pl4-current-limit"]["summary"] and "dmesg" in r["pl4-current-limit"]["note"]
-    assert [c["id"] for c in r["pl4-current-limit"]["choices"]][0] == "30"
+    assert [c["id"] for c in r["pl4-current-limit"]["choices"]][0] == "35"
     assert not {"pl4-current-limit", "pl4-current-limit-module"} & {x["id"] for x, _ in auto.plan(fixes.evaluate(ctx()), auto.blank())}
 
 
@@ -142,8 +143,8 @@ def test_apply_changes_only_the_limit_and_writes_the_boot_and_resume_service(roo
     c = ctx()
     from surface_companion.fixes.base import run_fix
     run_fix(fixes.get("pl4-current-limit"), c, silent)
-    assert m.reg == 0x40F0                                           # bit 14 kept, field 240 = 30 W
-    assert (root / "etc/surface-companion/pl4.conf").read_text().endswith("WATTS=30\n")
+    assert m.reg == DEFAULT_REG                                      # bit 14 kept, field 280 = 35 W
+    assert (root / "etc/surface-companion/pl4.conf").read_text().endswith(f"WATTS={pl4.WATTS_DEFAULT}\n")
     unit = (root / "etc/systemd/system/surface-pl4.service").read_text()
     assert unit.startswith(MARK) and "After=suspend.target hibernate.target" in unit
     assert "WantedBy=multi-user.target suspend.target hibernate.target" in unit and "Type=oneshot" in unit
@@ -153,7 +154,8 @@ def test_apply_changes_only_the_limit_and_writes_the_boot_and_resume_service(roo
     assert ["modprobe", "msr"] in m.calls and ["systemctl", "daemon-reload"] in m.calls
     assert ["systemctl", "enable", "surface-pl4.service"] in m.calls
     assert rows(c)["pl4-current-limit"]["status"] == "applied"
-    assert "0x40f0" in rows(c)["pl4-current-limit"]["note"] and "Set to 30 W" in rows(c)["pl4-current-limit"]["note"]
+    assert f"0x{DEFAULT_REG:x}" in rows(c)["pl4-current-limit"]["note"]
+    assert f"Set to {pl4.WATTS_DEFAULT} W" in rows(c)["pl4-current-limit"]["note"]
 
 
 def test_the_chosen_wattage_is_used_and_the_original_is_saved_once(root, m):
@@ -183,7 +185,7 @@ def test_a_locked_register_aborts_before_any_file_is_written(root, m):
 def test_msr_tools_is_installed_first_when_missing(root, m):
     m.tools = False
     pl4._wr_apply(ctx(), silent)
-    assert ["apt-get", "install", "-y", "msr-tools"] in m.calls and m.reg == 0x40F0
+    assert ["apt-get", "install", "-y", "msr-tools"] in m.calls and m.reg == DEFAULT_REG
 
 
 def test_a_failure_part_way_leaves_nothing_behind(root, m, monkeypatch):
@@ -229,7 +231,7 @@ def test_revert_without_a_saved_original_says_a_restart_restores_it(root, m):
     (root / "var/lib/surface-companion/pl4-original").unlink()
     lines = []
     pl4._wr_revert(ctx(), lines.append)
-    assert any("restart restores the firmware default" in ln for ln in lines) and m.reg == 0x40F0
+    assert any("restart restores the firmware default" in ln for ln in lines) and m.reg == DEFAULT_REG
 
 
 def test_a_msr_conf_you_wrote_is_neither_replaced_nor_removed(root, m):
@@ -286,7 +288,7 @@ def test_script_keeps_high_bits_and_follows_the_configured_watts(real_script):
     assert r.returncode == 0 and reg == 0x7FFF_E000 | 200
 
 
-@pytest.mark.parametrize("watts,field", [("5", 120), ("90", 320), ("junk", 240), ("", 240)])
+@pytest.mark.parametrize("watts,field", [("5", 120), ("90", 320), ("junk", pl4.WATTS_DEFAULT * 8), ("", pl4.WATTS_DEFAULT * 8)])
 def test_script_clamps_a_bad_config(real_script, watts, field):
     r, reg = real_script(0x78, watts)
     assert r.returncode == 0 and reg == field

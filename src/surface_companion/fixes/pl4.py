@@ -33,7 +33,7 @@ MSR_ADDR = 0x601
 FIELD_MASK = 0x1FFF                     # bits 12:0, the current limit
 LOCK_BIT = 1 << 31
 UNITS_PER_WATT = 8
-WATTS_DEFAULT, WATTS_MIN, WATTS_MAX = 30, 15, 40
+WATTS_DEFAULT, WATTS_MIN, WATTS_MAX = 35, 15, 40
 
 CONF = "/etc/surface-companion/pl4.conf"
 SCRIPT = "/usr/lib/surface-companion/pl4-apply"
@@ -146,9 +146,9 @@ SCRIPT_BODY = """#!/bin/sh
 # Raises the CPU current limit (PL4, MSR 0x601). Reads the register, replaces only bits 12:0 and writes it back.
 # Run at boot and after resume by surface-pl4.service; the limit comes from /etc/surface-companion/pl4.conf.
 set -eu
-WATTS=30
+WATTS=@DEFAULT@
 [ -r /etc/surface-companion/pl4.conf ] && . /etc/surface-companion/pl4.conf
-case "$WATTS" in ''|*[!0-9]*) WATTS=30 ;; esac
+case "$WATTS" in ''|*[!0-9]*) WATTS=@DEFAULT@ ;; esac
 [ "$WATTS" -ge 15 ] || WATTS=15
 [ "$WATTS" -le 40 ] || WATTS=40
 RD=$(command -v rdmsr) || { echo "rdmsr (msr-tools) not found" >&2; exit 1; }
@@ -170,7 +170,7 @@ if [ $((chk & 0x1FFF)) -ne "$want" ]; then
     exit 1
 fi
 echo "CPU current limit (PL4) set to $WATTS W: MSR 0x601 = $(printf '0x%x' "$chk")"
-"""
+""".replace("@DEFAULT@", str(WATTS_DEFAULT))
 
 UNIT_BODY = f"""[Unit]
 Description=Raise the CPU current limit (PL4) after boot and resume
@@ -600,14 +600,16 @@ def fixes() -> list[Fix]:
     return [
         Fix("pl4-current-limit", "CPU stuck below 2 GHz under load (Surface Book 2)",
             "The firmware sets the CPU's peak current limit (PL4, MSR 0x601) below the power limits and Linux never "
-            "raises it, so the CPU stays around 1.4-1.7 GHz when busy. This raises it to 30 W (you can pick 15 to 40) "
+            f"raises it, so the CPU stays around 1.4-1.7 GHz when busy. This raises it to {WATTS_DEFAULT} W (you can pick "
+            f"{WATTS_MIN} to {WATTS_MAX}) "
             "at every boot and after sleep, changing only the limit field. " + HEAT,
             "Performance", ISSUE, "optional",
             applies=_wr_applies, detect=_wr_detect, apply=_wr_apply, revert=_wr_revert, note=_wr_note,
             choices=choices, confirm=_wr_confirm, preview=preview_wr, conflicts=("pl4-current-limit-module",)),
         Fix("pl4-current-limit-module", "CPU stuck below 2 GHz under load, with Secure Boot on (Surface Book 2)",
             "Same fix as the one for Secure Boot off, for when Secure Boot is on: a small kernel module built with DKMS "
-            "raises the CPU's peak current limit (PL4) to 30 W (pick 15 to 40) at every boot and after sleep. It has "
+            f"raises the CPU's peak current limit (PL4) to {WATTS_DEFAULT} W (pick {WATTS_MIN} to {WATTS_MAX}) at every "
+            "boot and after sleep. It has "
             "to be signed with a key you have enrolled. " + HEAT,
             "Performance", ISSUE, "optional",
             applies=_mod_applies, detect=_mod_detect, apply=_mod_apply, revert=_mod_revert, note=_mod_note,

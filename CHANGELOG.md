@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **CPU current limit fix now defaults to 35 W** (was 30 W). You can still pick 15 to 40 W. If you applied it at 30 W,
+  it stays at 30 W until you undo it and apply it again.
+
 ## 0.12.0
 
 Not run on a real Surface Book 2 yet; see [the hardware checklist](docs/HARDWARE-TESTS.md).
