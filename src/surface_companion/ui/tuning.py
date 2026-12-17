@@ -8,7 +8,7 @@ from pathlib import Path
 from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QSpinBox, QVBoxLayout, QWidget
 
-from .. import gpuapps, recorder
+from .. import gpuapps, recorder, steamgs
 from .pages import Page
 from .widgets import Card, Row, Toggle, button, label
 
@@ -66,6 +66,7 @@ class TuningPage(Page):
         self.apps_card.hide()
         self.body.addWidget(self.apps_card)
 
+        self._build_steam()
         self.samples: list | None = None
         self.rec_timer = QTimer(self, interval=2000)
         self.rec_timer.timeout.connect(self._sample)
@@ -96,6 +97,7 @@ class TuningPage(Page):
         self.timer.timeout.connect(self._poll)
 
     def on_show(self):
+        self._fill_steam()
         self._fill_apps()
         self._poll()
         self.timer.start()
@@ -112,6 +114,78 @@ class TuningPage(Page):
     def _set_cores(self, count: int, smt: bool):
         self._cores_seen = None
         self.act("set_cpu_cores", {"cores": count, "smt": smt}, ok=lambda _: self._poll())
+
+    def _build_steam(self):
+        self.gs_card = Card("Steam with upscaling (gamescope)")
+        self.gs_card.add(label(
+            "Starts Steam inside gamescope, so every game in it runs at a smaller size and is scaled up to the "
+            "screen's own resolution with FSR. The screen stays on its native mode, so there is no mode switch and "
+            "no scaling by the panel. Steam opens in Big Picture; Super+S toggles FSR and Super+F fullscreen while "
+            "playing. It applies the next time Steam is started from the menu.", "muted"))
+        self.gs_status = label("", "muted")
+        self.gs_install = button("Install gamescope", "primary",
+                                 lambda: self.act("apply_fix", {"id": "gamescope-install"},
+                                                  ok=lambda _: self._fill_steam()))
+        self.gs_on = Toggle()
+        self.gs_on.clicked.connect(lambda: self._steam_set(enabled=self.gs_on.isChecked()))
+        self.gs_scale = self._steam_combo(steamgs.SCALE_LABELS, "scale")
+        self.gs_filter = self._steam_combo(steamgs.FILTERS, "filter")
+        self.gs_mode = self._steam_combo(steamgs.MODES, "mode")
+        self.gs_fps = QComboBox()
+        self.gs_fps.addItems(["No limit" if v == 0 else f"{v} fps" for v in steamgs.FPS_CAPS])
+        self.gs_fps.activated.connect(lambda i: self._steam_set(fps_limit=steamgs.FPS_CAPS[i]))
+        self.gs_sharp = QSpinBox()
+        self.gs_sharp.setRange(0, 20)
+        self.gs_sharp.editingFinished.connect(lambda: self._steam_set(sharpness=self.gs_sharp.value()))
+        self.gs_overlay = Toggle()
+        self.gs_overlay.clicked.connect(lambda: self._steam_set(overlay=self.gs_overlay.isChecked()))
+        self.gs_card.add(self.gs_status)
+        self.gs_card.add(self.gs_install)
+        self.gs_card.add(Row("Run Steam in gamescope", "Every game started from Steam gets the settings below.",
+                             self.gs_on))
+        self.gs_card.add(Row("Game resolution", "Games draw at this share of the screen and are scaled up.",
+                             self.gs_scale))
+        self.gs_card.add(Row("Scaler", "FSR works on any graphics chip; NIS is NVIDIA's own.", self.gs_filter))
+        self.gs_card.add(Row("Sharpness", "0 is softest, 20 is sharpest. Used by FSR and NIS.", self.gs_sharp))
+        self.gs_card.add(Row("Frame rate limit", "Lower heat and fan noise; leave off for the highest speed.",
+                             self.gs_fps))
+        self.gs_card.add(Row("Performance overlay", "Shows frame rate and temperatures (needs MangoHud).",
+                             self.gs_overlay))
+        self.gs_card.add(Row("Steam window", "", self.gs_mode))
+        self.gs_card.hide()
+        self.body.addWidget(self.gs_card)
+
+    def _steam_combo(self, options: dict, key: str) -> QComboBox:
+        box = QComboBox()
+        for name, text in options.items():
+            box.addItem(text, name)
+        box.activated.connect(lambda i, k=key, b=box: self._steam_set(**{k: b.itemData(i)}))
+        return box
+
+    def _steam_set(self, **changes):
+        try:
+            steamgs.configure(**changes)
+        except (OSError, ValueError) as e:
+            self.win.toast(str(e))
+        self._fill_steam()
+
+    def _fill_steam(self):
+        self.gs_card.setVisible(steamgs.steam_installed())
+        cfg = steamgs.settings()
+        have = steamgs.installed()
+        self.gs_install.setVisible(not have)
+        self.gs_on.setEnabled(have)
+        self.gs_status.setText("" if have else "gamescope isn't installed yet.")
+        self.gs_on.set_silently(cfg["enabled"])
+        for box, key in ((self.gs_scale, "scale"), (self.gs_filter, "filter"), (self.gs_mode, "mode")):
+            box.setCurrentIndex(max(0, box.findData(cfg[key])))
+        self.gs_fps.setCurrentIndex(steamgs.FPS_CAPS.index(cfg["fps_limit"]))
+        self.gs_sharp.setValue(cfg["sharpness"])
+        self.gs_overlay.set_silently(cfg["overlay"])
+        native = steamgs.native_size()
+        if have and native and cfg["scale"] != "native":
+            w, h = steamgs.render_size(native, cfg["scale"])
+            self.gs_status.setText(f"Screen {native[0]}×{native[1]}; games draw at {w}×{h}.")
 
     def _fill_apps(self):
         gpu = ((getattr(self.win, "state", None) or {}).get("book") or {}).get("dgpu")

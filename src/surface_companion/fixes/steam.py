@@ -8,7 +8,7 @@ import os
 import re
 from pathlib import Path
 
-from .. import sysfs
+from .. import steamgs, sysfs
 from ..hw import book
 from .base import Ctx, Log, MARK, sh, write_managed, remove_managed, is_managed
 
@@ -130,6 +130,52 @@ def user_revert(c: Ctx, log: Log) -> None:
         path.write_text("".join(x + "\n" for x in path.read_text().splitlines() if x != "Hidden=true"))
     if _user_flatpak():
         sh(["flatpak", "override", "--user", *(f"--unset-env={k}" for k in ENV), FLATPAK_ID], log)
+
+
+# ------------------------------------------------------------------ Steam inside gamescope (upscaling for every game)
+
+def gamescope_missing_applies(c: Ctx) -> bool:
+    return steamgs.steam_installed() and not steamgs.installed()
+
+
+def gamescope_missing_detect(c: Ctx) -> str:
+    return "available" if not steamgs.installed() else "applied"
+
+
+def gamescope_install(c: Ctx, log: Log) -> None:
+    cmd = {"debian": ["apt-get", "install", "-y"], "fedora": ["dnf", "install", "-y"],
+           "arch": ["pacman", "-S", "--needed", "--noconfirm"]}.get(c.distro.family)
+    if not cmd:
+        raise RuntimeError("Can't install gamescope automatically on this distribution. Install the package "
+                           "'gamescope' yourself and try again.")
+    sh(cmd + ["gamescope"], log, 900)
+
+
+def gamescope_applies(c: Ctx) -> bool:
+    return steamgs.steam_installed()
+
+
+def gamescope_detect(c: Ctx) -> str:
+    return "applied" if steamgs.enabled() else "available"
+
+
+def gamescope_apply(c: Ctx, log: Log) -> None:
+    if not steamgs.installed():
+        raise RuntimeError("gamescope isn't installed yet. Install it first (the fix above this one does that).")
+    steamgs.set_enabled(True)
+    log("Steam's menu entry now starts Steam inside gamescope")
+
+
+def gamescope_revert(c: Ctx, log: Log) -> None:
+    steamgs.set_enabled(False)
+
+
+def gamescope_preview(c: Ctx) -> list[str]:
+    cfg = steamgs.settings()
+    native = steamgs.native_size()
+    shown = steamgs.command(cfg, ["steam"], native)
+    return ["Steam's menu entry (in your own menu folder) starts: " + " ".join(["surface-companion-steam", "steam"]),
+            "which then runs: " + " ".join(shown)]
 
 
 # ------------------------------------------------------------------ does the driver actually work?

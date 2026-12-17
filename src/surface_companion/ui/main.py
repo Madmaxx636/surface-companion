@@ -247,9 +247,9 @@ class MainWindow(QMainWindow):
     def watch_gpu_apps(self):
         """Keep newly installed games on the NVIDIA GPU; does nothing on machines without one."""
         def sync():
-            from .. import gpuapps
+            from .. import gpuapps, steamgs
             from ..hw import book
-            return gpuapps.sync() if book.dgpu() else 0
+            return gpuapps.sync() if book.dgpu() or steamgs.enabled() else 0
         self.backend.run_local(sync, ok=lambda _: None, err=lambda m: None)
 
     def start_autofix(self):

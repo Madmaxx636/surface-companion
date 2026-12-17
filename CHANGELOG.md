@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **Steam in gamescope, with FSR for every game (opt-in).** Cores & graphics has a new "Steam with upscaling"
+  card, and the Fixes page has matching fixes (one installs gamescope). When on, Steam's menu entry starts Steam
+  inside gamescope, so every game launched from Steam inherits it with no per-game launch options. Games draw at a
+  share of the screen (ultra quality 77%, quality 67%, balanced 59%, performance 50%, or native) and gamescope scales
+  them up to the screen's own mode with FSR (or NIS, linear or nearest), so the panel stays on its native
+  resolution instead of switching modes. Also: sharpness, frame rate limit, the MangoHud overlay when installed, and
+  Big Picture or a normal Steam window. It steps aside when gamescope is missing, when Steam is already running
+  (links like steam://rungameid still work), when already inside gamescope, and for a silent tray start. Works
+  together with the graphics-chip choice (NVIDIA runs gamescope and the game). Flatpak Steam isn't covered. Not run
+  on real hardware yet.
 ## 0.12.1
 
 - **CPU current limit fix now defaults to 35 W** (was 30 W). You can still pick 15 to 40 W. If you applied it at 30 W,

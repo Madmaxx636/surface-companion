@@ -93,28 +93,35 @@ def apps() -> list[dict]:
     return sorted(out, key=lambda a: (not a["game"], a["name"].lower()))
 
 
-def entry(text: str, gpu: str) -> str:
-    """The menu entry rewritten to start on `gpu`."""
+def entry(text: str, gpu: str, wrap: str | None = None) -> str:
+    """The menu entry rewritten to start on `gpu`, and through the `wrap` command when there is one."""
     text = re.sub(rf"^({MARKER}|DBusActivatable=|PrefersNonDefaultGPU=|X-KDE-RunOnDiscreteGpu=).*\n?", "", text,
                   flags=re.M)
-    if gpu == "nvidia":
-        text = re.sub(r"^Exec=(.+)$", lambda m: f"Exec={RUNNER} {m.group(1)}", text, flags=re.M)
+    prefix = (f"{RUNNER} " if gpu == "nvidia" else "") + (f"{wrap} " if wrap else "")
+    if prefix:
+        text = re.sub(r"^Exec=(.+)$", lambda m: f"Exec={prefix}{m.group(1)}", text, flags=re.M)
     return text.replace("[Desktop Entry]\n", f"[Desktop Entry]\n{MARKER}{gpu}\nDBusActivatable=false\n", 1)
 
 
 def sync() -> int:
     """Make the user's menu entries match the choices. Returns how many files changed."""
+    from . import steamgs
     cfg = settings()
     want: dict[str, str] = {}
-    if cfg["automatic"] and sysfs.have(RUNNER):
+    gpu_on = cfg["automatic"] and sysfs.have(RUNNER)
+    steam_wrap = steamgs.WRAPPER if steamgs.enabled() and sysfs.have(steamgs.WRAPPER) else None
+    if gpu_on or steam_wrap:
         sources = _sources()
         for app in apps():
             app_id, text = app["id"], sources[app["id"]]
             if app["yours"]:
                 continue
             system_forces = "__NV_PRIME" in (sysfs.read(f"{LOCAL_DIR}/{app_id}.desktop", "") or "")
-            if app["gpu"] == "nvidia" or system_forces or WANTS_GPU.search(text):
-                want[app_id] = entry(text + "\n", app["gpu"])
+            on_nvidia = gpu_on and (app["gpu"] == "nvidia" or system_forces or WANTS_GPU.search(text))
+            wrap = steam_wrap if app_id == steamgs.STEAM_ID else None
+            if on_nvidia or wrap:
+                keeps_nvidia = system_forces and sysfs.have(RUNNER)       # the system-wide Steam fix, even when "automatic" is off
+                want[app_id] = entry(text + "\n", app["gpu"] if gpu_on else "nvidia" if keeps_nvidia else "intel", wrap)
     changed = 0
     folder = user_dir()
     for f in sorted(folder.glob("*.desktop")) if folder.is_dir() else []:

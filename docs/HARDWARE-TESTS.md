@@ -70,6 +70,17 @@ Tuning page (Advanced view)
 - [ ] Clock, temperature, power and "Held back by" move while a game runs.
 - [ ] If the offset control is there: +15 MHz, play, then Reset. If it is not there, the driver doesn't allow it.
 
+Steam in gamescope (either machine, with Steam installed from the .deb)
+- [ ] Cores & graphics → "Steam with upscaling": install gamescope if asked, switch it on. The status line shows the
+      screen's size and the game size.
+- [ ] Start Steam from the menu: it opens inside a fullscreen gamescope window in Big Picture. `ps` shows
+      `gamescope ... -- steam -gamepadui`, and on the Book 2 the game process runs on the NVIDIA GPU
+      (`nvidia-smi`).
+- [ ] Start a game at Quality (67%): MangoHud or the game's own counter shows the lower size, the picture is sharp,
+      and the frame rate is better than at Native. Super+S switches FSR off and on.
+- [ ] Click a steam:// link while Steam runs: it reaches the running Steam and no second gamescope opens.
+- [ ] Switch it off: Steam starts normally again from the menu.
+
 ## Final test
 
 Fresh Kubuntu from the drive, run setup once, then play for an hour with no manual steps.

@@ -35,6 +35,10 @@ install -D -m 755 /dev/stdin "$root/usr/bin/surface-companion-ctl" <<'W'
 #!/bin/sh
 PYTHONPATH=/usr/lib/surface-companion exec python3 -m surface_companion.ctl "$@"
 W
+install -D -m 755 /dev/stdin "$root/usr/bin/surface-companion-steam" <<'W'
+#!/bin/sh
+PYTHONPATH=/usr/lib/surface-companion exec python3 -m surface_companion.steamgs "$@"
+W
 d usr/share/plasma/plasmoids
 cp -r data/plasmoid/org.surfacecompanion.widget "$root/usr/share/plasma/plasmoids/"
 find "$root/usr/share/plasma/plasmoids" -type f -exec chmod 644 {} +

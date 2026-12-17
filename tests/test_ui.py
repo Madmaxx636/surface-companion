@@ -628,3 +628,27 @@ def test_power_limits_card_asks_before_raising_and_widens_the_sliders(monkeypatc
     page._raise_clicked(False)                                                # turning it off never asks
     assert sent[-1][1]["setting"]["raise"] is False
     app.processEvents()
+
+
+def test_steam_gamescope_card_shows_the_settings_and_saves_changes(root, monkeypatch):
+    """The card appears when Steam is installed, shows the saved choices, and a change is saved."""
+    import types
+    app = _app()
+    from conftest import put
+    from surface_companion import steamgs, sysfs
+    from surface_companion.ui import tuning
+    monkeypatch.setenv("HOME", "/home/me")
+    monkeypatch.setattr(steamgs, "gamescope_path", lambda: "/usr/games/gamescope")
+    monkeypatch.setattr(sysfs, "have", lambda c: False)          # no wrapper installed: only the settings are saved
+    put(root, "/usr/share/applications/steam.desktop", "[Desktop Entry]\nExec=steam\n")
+    put(root, "/sys/class/drm/card0-eDP-1/status", "connected\n")
+    put(root, "/sys/class/drm/card0-eDP-1/modes", "3000x2000\n")
+    win = types.SimpleNamespace(backend=types.SimpleNamespace(call=lambda *a, **k: None), toast=lambda m: None,
+                                goto=lambda k: None, register=lambda *a, **k: None, state={})
+    page = tuning.TuningPage(win)
+    page._fill_steam()
+    assert not page.gs_card.isHidden() and page.gs_scale.currentData() == "quality"
+    assert "2010×1340" in page.gs_status.text()
+    page.gs_scale.setCurrentIndex(page.gs_scale.findData("performance"))
+    page.gs_scale.activated.emit(page.gs_scale.currentIndex())
+    assert steamgs.settings()["scale"] == "performance" and "1500×1000" in page.gs_status.text()
