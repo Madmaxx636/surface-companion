@@ -173,16 +173,49 @@ def test_the_fixes_follow_what_is_installed(home, monkeypatch):
     assert steam.gamescope_detect(ctx) == "available"
 
 
+def _ctx(family):
+    ctx = Ctx.__new__(Ctx)
+    ctx.distro = type("D", (), {"family": family})()
+    return ctx
+
+
 def test_installing_gamescope_uses_the_distributions_package_manager(home, monkeypatch):
     seen = []
     monkeypatch.setattr(steam, "sh", lambda cmd, log, timeout=60: seen.append(cmd))
-    ctx = Ctx.__new__(Ctx)
-    ctx.distro = type("D", (), {"family": "debian"})()
-    steam.gamescope_install(ctx, print)
-    assert seen == [["apt-get", "install", "-y", "gamescope"]]
-    ctx.distro = type("D", (), {"family": "other"})()
+    monkeypatch.setattr(steam, "_apt_candidate", lambda: True)
+    steam.gamescope_install(_ctx("debian"), print)
+    assert seen == [["apt-get", "-o", "DPkg::Lock::Timeout=300", "install", "-y", "gamescope"]]    # waits for a lock
     with pytest.raises(RuntimeError):
-        steam.gamescope_install(ctx, print)
+        steam.gamescope_install(_ctx("other"), print)
+
+
+def test_gamescope_install_refreshes_the_package_lists_and_then_says_what_is_missing(home, monkeypatch):
+    seen = []
+    monkeypatch.setattr(steam, "sh", lambda cmd, log, timeout=60: seen.append(cmd[-1]))
+    answers = iter([False, True])
+    monkeypatch.setattr(steam, "_apt_candidate", lambda: next(answers))
+    steam.gamescope_install(_ctx("debian"), print)
+    assert seen == ["update", "gamescope"]
+    monkeypatch.setattr(steam, "_apt_candidate", lambda: False)
+    with pytest.raises(RuntimeError, match="universe"):
+        steam.gamescope_install(_ctx("debian"), print)
+
+
+def test_a_failed_command_says_why(monkeypatch):
+    from surface_companion.fixes import base
+    r = type("R", (), {"returncode": 100, "stdout": "", "stderr": "Reading...\nE: Unable to locate package gamescope\n"})
+    monkeypatch.setattr(base.sysfs, "run", lambda argv, timeout=0: r)
+    with pytest.raises(RuntimeError, match=r"apt-get failed \(100\): E: Unable to locate package gamescope"):
+        base.sh(["apt-get", "install", "gamescope"], lambda line: None)
+
+
+def test_gamescope_is_found_where_a_session_path_often_leaves_it_out(home, monkeypatch):
+    monkeypatch.undo()                                       # the real lookup, on the fake file system
+    monkeypatch.setattr(sysfs, "ROOT", home)
+    monkeypatch.setenv("PATH", "/nonexistent")
+    assert steamgs.gamescope_path() is None
+    put(home, "/usr/local/bin/gamescope", "#!/bin/sh\n").chmod(0o755)
+    assert steamgs.gamescope_path() == "/usr/local/bin/gamescope"
 
 
 def test_the_wrapper_starts_the_command_it_is_given(home, monkeypatch):

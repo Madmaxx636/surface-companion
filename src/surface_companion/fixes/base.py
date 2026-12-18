@@ -97,4 +97,6 @@ def sh(argv: list[str], log: Log, timeout: float = 300) -> None:
     for ln in (r.stdout + r.stderr).splitlines():
         log(ln)
     if r.returncode:
-        raise RuntimeError(f"{argv[0]} failed ({r.returncode})")
+        lines = [x.strip() for x in (r.stderr + "\n" + r.stdout).splitlines() if x.strip()]
+        why = next((x for x in reversed(lines) if x.startswith(("E:", "error:", "Error:"))), lines[-1] if lines else "")
+        raise RuntimeError(f"{argv[0]} failed ({r.returncode})" + (f": {why[:200]}" if why else ""))

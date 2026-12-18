@@ -142,12 +142,24 @@ def gamescope_missing_detect(c: Ctx) -> str:
     return "available" if not steamgs.installed() else "applied"
 
 
+def _apt_candidate() -> bool:
+    out = sysfs.run(["apt-cache", "policy", "gamescope"]).stdout
+    return bool(out.strip()) and "Candidate: (none)" not in out
+
+
 def gamescope_install(c: Ctx, log: Log) -> None:
-    cmd = {"debian": ["apt-get", "install", "-y"], "fedora": ["dnf", "install", "-y"],
+    cmd = {"debian": ["apt-get", "-o", "DPkg::Lock::Timeout=300", "install", "-y"],
+           "fedora": ["dnf", "install", "-y"],
            "arch": ["pacman", "-S", "--needed", "--noconfirm"]}.get(c.distro.family)
     if not cmd:
         raise RuntimeError("Can't install gamescope automatically on this distribution. Install the package "
                            "'gamescope' yourself and try again.")
+    if c.distro.family == "debian" and not _apt_candidate():
+        log("gamescope isn't in the package lists yet; refreshing them")
+        sh(["apt-get", "-o", "DPkg::Lock::Timeout=300", "update"], log, 300)
+        if not _apt_candidate():
+            raise RuntimeError("Your package sources don't offer gamescope. On Ubuntu and Kubuntu it is in the "
+                               "'universe' section, which must be switched on in Software & Updates.")
     sh(cmd + ["gamescope"], log, 900)
 
 

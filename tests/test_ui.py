@@ -656,3 +656,30 @@ def test_steam_gamescope_card_shows_the_settings_and_saves_changes(root, monkeyp
     page.gs_scale.setCurrentIndex(page.gs_scale.findData("performance"))
     page.gs_scale.activated.emit(page.gs_scale.currentIndex())
     assert steamgs.settings()["scale"] == "performance" and "1500×1000" in page.gs_status.text()
+
+
+def test_steam_card_notices_gamescope_being_installed_and_survives_a_bad_save(root, monkeypatch):
+    import types
+    app = _app()
+    from conftest import put
+    from surface_companion import steamgs, sysfs
+    from surface_companion.ui import tuning
+    monkeypatch.setenv("HOME", "/home/me")
+    here = {"gs": None}
+    monkeypatch.setattr(steamgs, "gamescope_path", lambda: here["gs"])
+    monkeypatch.setattr(sysfs, "have", lambda c: False)
+    put(root, "/usr/share/applications/steam.desktop", "[Desktop Entry]\nExec=steam\n")
+    toasts = []
+    win = types.SimpleNamespace(backend=types.SimpleNamespace(call=lambda *a, **k: None), toast=toasts.append,
+                                goto=lambda k: None, register=lambda *a, **k: None, state={})
+    page = tuning.TuningPage(win)
+    page._fill_steam()
+    assert not page.gs_on.isEnabled() and "wasn't found" in page.gs_status.text()
+    here["gs"] = "/usr/local/bin/gamescope"                        # installed by hand, in another window
+    page.show()
+    page._poll()
+    assert page.gs_on.isEnabled() and page.gs_install.isHidden()
+    monkeypatch.setattr(steamgs, "configure", lambda **k: (_ for _ in ()).throw(KeyError("boom")))
+    page._steam_set(scale="quality")                                 # must not raise
+    assert toasts and "Couldn't save" in toasts[-1]
+    page.hide()

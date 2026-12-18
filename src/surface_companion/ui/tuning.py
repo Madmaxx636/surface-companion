@@ -106,6 +106,8 @@ class TuningPage(Page):
         if not self.isVisible():
             self.timer.stop()
             return
+        if steamgs.installed() != getattr(self, "_gs_seen", None):       # gamescope was just installed (or removed)
+            self._fill_steam()
         self.b.call("get_tuning", ok=self.show_reading, err=lambda m: None)
 
     def _set(self, mhz: int):
@@ -190,8 +192,8 @@ class TuningPage(Page):
             steamgs.configure(**changes)
             if steamgs.last_note:
                 self.win.toast(steamgs.last_note)
-        except (OSError, ValueError) as e:
-            self.win.toast(str(e))
+        except Exception as e:                   # a bad file or folder must show as a message, never close the window
+            self.win.toast(f"Couldn't save that: {e}")
         self._fill_steam()
 
     def _fill_steam(self):
@@ -200,7 +202,9 @@ class TuningPage(Page):
         have = steamgs.installed()
         self.gs_install.setVisible(not have)
         self.gs_on.setEnabled(have)
-        self.gs_status.setText("" if have else "gamescope isn't installed yet.")
+        self.gs_status.setText("" if have else "gamescope wasn't found (looked on the PATH, in /usr/games, "
+                               "/usr/local/bin and ~/.local/bin). Install it, and this page notices by itself.")
+        self._gs_seen = have
         self.gs_on.set_silently(cfg["enabled"])
         self.gs_auto.set_silently(cfg["auto"])
         for w in (self.gs_scale, self.gs_filter, self.gs_sharp):
@@ -214,7 +218,8 @@ class TuningPage(Page):
         self.gs_overlay.set_silently(cfg["overlay"])
         native = steamgs.native_size()
         if have and native and cfg["auto"]:
-            self.gs_status.setText(steamgs.describe_auto(native))
+            self.gs_status.setText(steamgs.describe_auto(native) + " Switch the automatic setting off to choose "
+                                   "the resolution and scaler yourself.")
         elif have and native and cfg["scale"] != "native":
             w, h = steamgs.render_size(native, cfg["scale"])
             self.gs_status.setText(f"Screen {native[0]}×{native[1]}; games draw at {w}×{h}.")

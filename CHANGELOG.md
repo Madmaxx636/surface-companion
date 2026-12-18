@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **Installing gamescope is sturdier, and says what went wrong.** On Debian-family systems it now waits up to five
+  minutes for another package manager (Discover, an update running in the background), refreshes the package lists if
+  gamescope isn't in them, and says plainly when the sources don't offer it (Ubuntu needs "universe"). A failed
+  command in any fix now includes apt's own error line instead of only "failed (100)".
+- **The Steam upscaling card follows what is installed.** gamescope is also found in /usr/local/bin and ~/.local/bin,
+  not only on the session's PATH, and the card notices an install by itself without reopening the page. A save
+  that fails shows a message instead of doing nothing, and the card says that the size and scaler boxes are locked
+  while the automatic setting is on.
+
 ## 0.14.1
 
 - **The stutter recorder now reads the built-in Intel graphics.** It records their clock against the maximum and the

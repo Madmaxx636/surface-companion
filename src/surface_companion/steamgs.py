@@ -104,11 +104,20 @@ def set_enabled(on: bool) -> None:
     configure(enabled=bool(on))
 
 
+SEARCH = ("/usr/games", "/usr/local/bin", "/usr/local/games", "/usr/bin", "~/.local/bin", "~/bin")
+
+
 def gamescope_path() -> str | None:
-    """Where gamescope is: on the PATH, or in /usr/games, where Debian puts it."""
+    """Where gamescope is: on the PATH, or in a place that a desktop session's PATH often leaves out."""
     import shutil
-    return shutil.which("gamescope") or (str(sysfs.p("/usr/games/gamescope"))
-                                         if sysfs.p("/usr/games/gamescope").exists() else None)
+    found = shutil.which("gamescope")
+    if found:
+        return found
+    for d in SEARCH:
+        path = os.path.join(os.path.expanduser(d), "gamescope")
+        if sysfs.p(path).is_file() and os.access(sysfs.p(path), os.X_OK):
+            return path
+    return None
 
 
 def installed() -> bool:
