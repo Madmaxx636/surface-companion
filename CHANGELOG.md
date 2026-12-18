@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.5
 
 - **Surface Book 2: gamescope is now told which graphics chip to use.** A test on the Book 2 showed gamescope runs
   fine on its own, and crashes only when it can see the NVIDIA settings: it picks the GTX 1050, then fails to
