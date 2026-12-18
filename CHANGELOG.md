@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Surface Book 2: gamescope no longer starts on the NVIDIA chip.** Two crash reports from the Book 2 (Mafia II and
+  Half-Life 2) show gamescope aborting while it starts, with the NVIDIA offload settings in its environment; the
+  same gamescope with the same options runs fine on the Intel-only Surface Laptop 3. gamescope now starts without
+  those settings, so it works on the chip that drives the screen, and only the game inside it is moved to NVIDIA.
+  I haven't been able to try this on a Book 2.
+
 ## 0.14.3
 
 - **If gamescope crashes while starting a game, the game now starts without it.** A crash report from the Surface

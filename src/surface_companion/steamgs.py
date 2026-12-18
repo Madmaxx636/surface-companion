@@ -233,9 +233,16 @@ def command(cfg: dict, steam: list[str], native: tuple[int, int] | None, gamesco
     return cmd + ["--"] + inner
 
 
+# What surface-companion-gpu sets to put a program on the NVIDIA chip. gamescope itself must stay on the chip that
+# drives the screen; only the game inside it goes to NVIDIA.
+PRIME_VARS = ("__NV_PRIME_RENDER_OFFLOAD", "__GLX_VENDOR_LIBRARY_NAME", "__VK_LAYER_NV_optimus")
+
+
 def game_command(cfg: dict, game: list[str], native: tuple[int, int] | None, gamescope: str = "gamescope",
-                 mango: bool = False) -> list[str]:
-    """gamescope around one game's own command line (what Steam's %command% stands for)."""
+                 mango: bool = False, prime: dict | None = None) -> list[str]:
+    """gamescope around one game's own command line (what Steam's %command% stands for).
+
+    With `prime` (the NVIDIA offload variables), gamescope is started without them and the game gets them."""
     cfg = effective(cfg, native)
     cmd = [gamescope]
     if native:
@@ -248,6 +255,9 @@ def game_command(cfg: dict, game: list[str], native: tuple[int, int] | None, gam
         cmd += ["--framerate-limit", str(cfg["fps_limit"])]
     if cfg["overlay"] and mango:
         cmd += ["--mangoapp"]
+    if prime:
+        outer = ["env"] + [x for k in prime for x in ("-u", k)]
+        return outer + cmd + ["--", "env", *(f"{k}={v}" for k, v in prime.items())] + list(game)
     return cmd + ["--"] + list(game)
 
 
@@ -259,7 +269,8 @@ def plan_game(game: list[str], env: dict | None = None) -> list[str]:
     if (not game or not cfg["enabled"] or cfg["scope"] != "games" or gs is None
             or env.get("GAMESCOPE_WAYLAND_DISPLAY")):
         return list(game)
-    return game_command(cfg, game, native_size(), gs, mango=sysfs.have("mangoapp"))
+    prime = {k: env[k] for k in PRIME_VARS if env.get(k)}
+    return game_command(cfg, game, native_size(), gs, mango=sysfs.have("mangoapp"), prime=prime or None)
 
 
 STARTUP_SECONDS = 15           # gamescope dying from a signal this soon after it starts means it never got going

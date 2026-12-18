@@ -206,3 +206,17 @@ def test_the_games_own_failure_is_not_mistaken_for_a_gamescope_crash(fake_gamesc
     fake_gamescope("exit 3")
     code, started = run_game(fake_gamescope.game, monkeypatch)
     assert code == 3 and started == [] and steamgs.last_failure() == ""
+
+
+def test_on_a_hybrid_laptop_only_the_game_goes_to_nvidia_not_gamescope(steam):
+    steamgs.configure(enabled=True, auto=False)
+    prime = {"__NV_PRIME_RENDER_OFFLOAD": "1", "__GLX_VENDOR_LIBRARY_NAME": "nvidia",
+             "__VK_LAYER_NV_optimus": "NVIDIA_only"}
+    run = steamgs.plan_game(["/games/hl2.sh", "-novid"], env={**prime, "HOME": "/home/me"})
+    gs = run.index("/usr/games/gamescope")
+    assert run[:1] == ["env"] and run[1:gs] == ["-u", "__NV_PRIME_RENDER_OFFLOAD", "-u", "__GLX_VENDOR_LIBRARY_NAME",
+                                                 "-u", "__VK_LAYER_NV_optimus"]
+    inner = run[run.index("--") + 1:]
+    assert inner[0] == "env" and "__VK_LAYER_NV_optimus=NVIDIA_only" in inner and inner[-2:] == ["/games/hl2.sh", "-novid"]
+    plain = steamgs.plan_game(["/games/hl2.sh"], env={})
+    assert plain[0] == "/usr/games/gamescope" and plain[-1] == "/games/hl2.sh"       # nothing to move on an Intel-only laptop
