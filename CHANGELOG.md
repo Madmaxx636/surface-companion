@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.4
 
 - **Surface Book 2: gamescope no longer starts on the NVIDIA chip.** Two crash reports from the Book 2 (Mafia II and
   Half-Life 2) show gamescope aborting while it starts, with the NVIDIA offload settings in its environment; the
