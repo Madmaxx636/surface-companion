@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.6
 
 - **Surface Book 2: gamescope now starts in a clean graphics environment.** The crash note from the Book 2 shows
   gamescope still picking the GTX 1050 and failing, even with three offload settings removed and the Intel chip
