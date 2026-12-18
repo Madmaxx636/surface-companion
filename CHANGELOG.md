@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Surface Book 2: gamescope is now told which graphics chip to use.** A test on the Book 2 showed gamescope runs
+  fine on its own, and crashes only when it can see the NVIDIA settings: it picks the GTX 1050, then fails to
+  create its Vulkan device and window. 0.14.4 removed three of those settings; this also removes `DRI_PRIME` and
+  starts gamescope with `--prefer-vk-device` set to the chip that drives the built-in screen, so nothing in the
+  environment can move it. The game inside still runs on NVIDIA.
+
 ## 0.14.4
 
 - **Surface Book 2: gamescope no longer starts on the NVIDIA chip.** Two crash reports from the Book 2 (Mafia II and

@@ -220,3 +220,15 @@ def test_on_a_hybrid_laptop_only_the_game_goes_to_nvidia_not_gamescope(steam):
     assert inner[0] == "env" and "__VK_LAYER_NV_optimus=NVIDIA_only" in inner and inner[-2:] == ["/games/hl2.sh", "-novid"]
     plain = steamgs.plan_game(["/games/hl2.sh"], env={})
     assert plain[0] == "/usr/games/gamescope" and plain[-1] == "/games/hl2.sh"       # nothing to move on an Intel-only laptop
+
+
+def test_gamescope_is_told_to_use_the_chip_that_drives_the_screen(steam):
+    put(steam, "/sys/class/drm/card1-eDP-1/status", "connected\n")
+    put(steam, "/sys/class/drm/card1/device/vendor", "0x8086\n")
+    put(steam, "/sys/class/drm/card1/device/device", "0x5917\n")
+    put(steam, "/sys/class/drm/card0-DP-2/status", "connected\n")           # an external screen is not the one
+    assert steamgs.display_gpu() == "8086:5917"
+    steamgs.configure(enabled=True, auto=False)
+    run = steamgs.plan_game(["/games/g"], env={"DRI_PRIME": "1"})
+    assert run[run.index("--prefer-vk-device") + 1] == "8086:5917"
+    assert "-u" in run and "DRI_PRIME" in run[:run.index("/usr/games/gamescope")]          # DRI_PRIME is moved too

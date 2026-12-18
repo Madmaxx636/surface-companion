@@ -235,11 +235,23 @@ def command(cfg: dict, steam: list[str], native: tuple[int, int] | None, gamesco
 
 # What surface-companion-gpu sets to put a program on the NVIDIA chip. gamescope itself must stay on the chip that
 # drives the screen; only the game inside it goes to NVIDIA.
-PRIME_VARS = ("__NV_PRIME_RENDER_OFFLOAD", "__GLX_VENDOR_LIBRARY_NAME", "__VK_LAYER_NV_optimus")
+PRIME_VARS = ("__NV_PRIME_RENDER_OFFLOAD", "__GLX_VENDOR_LIBRARY_NAME", "__VK_LAYER_NV_optimus", "DRI_PRIME")
+
+
+def display_gpu() -> str | None:
+    """"vendor:device" of the graphics chip that drives the built-in screen, for gamescope's --prefer-vk-device."""
+    for d in sysfs.glob("/sys/class/drm/card[0-9]*-*"):
+        if not re.search(r"-(eDP|LVDS|DSI)-", d.name) or (sysfs.read(d / "status") or "").strip() != "connected":
+            continue
+        card = d.parent / d.name.split("-", 1)[0]
+        vendor, device = sysfs.read(card / "device/vendor"), sysfs.read(card / "device/device")
+        if vendor and device:
+            return f"{vendor[2:]}:{device[2:]}"
+    return None
 
 
 def game_command(cfg: dict, game: list[str], native: tuple[int, int] | None, gamescope: str = "gamescope",
-                 mango: bool = False, prime: dict | None = None) -> list[str]:
+                 mango: bool = False, prime: dict | None = None, device: str | None = None) -> list[str]:
     """gamescope around one game's own command line (what Steam's %command% stands for).
 
     With `prime` (the NVIDIA offload variables), gamescope is started without them and the game gets them."""
@@ -255,6 +267,8 @@ def game_command(cfg: dict, game: list[str], native: tuple[int, int] | None, gam
         cmd += ["--framerate-limit", str(cfg["fps_limit"])]
     if cfg["overlay"] and mango:
         cmd += ["--mangoapp"]
+    if device:                                     # stay on the chip that drives the screen, whatever the environment says
+        cmd += ["--prefer-vk-device", device]
     if prime:
         outer = ["env"] + [x for k in prime for x in ("-u", k)]
         return outer + cmd + ["--", "env", *(f"{k}={v}" for k, v in prime.items())] + list(game)
@@ -270,7 +284,8 @@ def plan_game(game: list[str], env: dict | None = None) -> list[str]:
             or env.get("GAMESCOPE_WAYLAND_DISPLAY")):
         return list(game)
     prime = {k: env[k] for k in PRIME_VARS if env.get(k)}
-    return game_command(cfg, game, native_size(), gs, mango=sysfs.have("mangoapp"), prime=prime or None)
+    return game_command(cfg, game, native_size(), gs, mango=sysfs.have("mangoapp"), prime=prime or None,
+                        device=display_gpu())
 
 
 STARTUP_SECONDS = 15           # gamescope dying from a signal this soon after it starts means it never got going
