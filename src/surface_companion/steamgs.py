@@ -236,6 +236,14 @@ def command(cfg: dict, steam: list[str], native: tuple[int, int] | None, gamesco
 # What surface-companion-gpu sets to put a program on the NVIDIA chip. gamescope itself must stay on the chip that
 # drives the screen; only the game inside it goes to NVIDIA.
 PRIME_VARS = ("__NV_PRIME_RENDER_OFFLOAD", "__GLX_VENDOR_LIBRARY_NAME", "__VK_LAYER_NV_optimus", "DRI_PRIME")
+# Anything that can change which graphics chip or driver a program sees, or which libraries it loads. A crash report
+# from the Book 2 showed gamescope picking the NVIDIA chip even with three of the offload settings removed and
+# --prefer-vk-device given, so every setting of this kind moves from gamescope to the game.
+GPU_ENV_PREFIXES = ("VK_", "__NV", "__GLX", "__VK", "DRI_", "MESA_", "LD_", "__EGL", "LIBGL_", "EGL_", "NVIDIA", "WLR_")
+
+
+def gpu_env(env) -> dict:
+    return {k: v for k, v in env.items() if k.startswith(GPU_ENV_PREFIXES) or k in PRIME_VARS}
 
 
 def display_gpu() -> str | None:
@@ -283,7 +291,7 @@ def plan_game(game: list[str], env: dict | None = None) -> list[str]:
     if (not game or not cfg["enabled"] or cfg["scope"] != "games" or gs is None
             or env.get("GAMESCOPE_WAYLAND_DISPLAY")):
         return list(game)
-    prime = {k: env[k] for k in PRIME_VARS if env.get(k)}
+    prime = gpu_env(env)
     return game_command(cfg, game, native_size(), gs, mango=sysfs.have("mangoapp"), prime=prime or None,
                         device=display_gpu())
 
@@ -304,7 +312,7 @@ def last_failure() -> str:
     return text[0] if text else ""
 
 
-def _record_failure(command: list[str], signal_name: str, errors: str) -> None:
+def _record_failure(command: list[str], signal_name: str, errors: str, env: dict | None = None) -> None:
     import time
     tail = [x for x in errors.strip().splitlines() if x.strip()][-6:]
     why = next((x for x in reversed(tail) if "terminate called" in x or "what()" in x or "rror" in x),
@@ -313,7 +321,9 @@ def _record_failure(command: list[str], signal_name: str, errors: str) -> None:
         failure_file().parent.mkdir(parents=True, exist_ok=True)
         failure_file().write_text(f"{time.strftime('%Y-%m-%d %H:%M')}: gamescope stopped with {signal_name} while "
                                   f"starting a game, so the game was started without it ({why[:160]}).\n"
-                                  f"Command: {' '.join(command)}\n" + "\n".join(tail) + "\n")
+                                  f"Command: {' '.join(command)}\n" + "\n".join(tail) + "\n"
+                                  "Graphics settings that were moved from gamescope to the game:\n"
+                                  + "".join(f"  {k}={v[:120]}\n" for k, v in sorted(gpu_env(env or {}).items())))
     except OSError:
         pass
 
@@ -365,7 +375,7 @@ def game_main(argv: list[str] | None = None) -> int:
         os.execvp(args[0], args)
         return 127
     if status < 0 and seconds < STARTUP_SECONDS:
-        _record_failure(final, signal.Signals(-status).name, errors)
+        _record_failure(final, signal.Signals(-status).name, errors, dict(os.environ))
         print("surface-companion-game: gamescope crashed on start; starting the game without it", file=sys.stderr)
         os.execvp(args[0], args)
         return 127                                         # only reached if the replacement failed

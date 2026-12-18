@@ -232,3 +232,24 @@ def test_gamescope_is_told_to_use_the_chip_that_drives_the_screen(steam):
     run = steamgs.plan_game(["/games/g"], env={"DRI_PRIME": "1"})
     assert run[run.index("--prefer-vk-device") + 1] == "8086:5917"
     assert "-u" in run and "DRI_PRIME" in run[:run.index("/usr/games/gamescope")]          # DRI_PRIME is moved too
+
+
+def test_every_graphics_or_library_setting_moves_from_gamescope_to_the_game(steam):
+    steamgs.configure(enabled=True, auto=False)
+    env = {"VK_ICD_FILENAMES": "/usr/share/vulkan/icd.d/nvidia_icd.json", "MESA_VK_DEVICE_SELECT": "10de:1c8d",
+           "LD_PRELOAD": "gameoverlayrenderer.so", "LD_LIBRARY_PATH": "/steam/lib", "HOME": "/home/me",
+           "WAYLAND_DISPLAY": "wayland-0", "XDG_SESSION_TYPE": "wayland", "DISPLAY": ":0"}
+    run = steamgs.plan_game(["/games/g"], env=env)
+    outer, inner = run[:run.index("/usr/games/gamescope")], run[run.index("--") + 1:]
+    for name in ("VK_ICD_FILENAMES", "MESA_VK_DEVICE_SELECT", "LD_PRELOAD", "LD_LIBRARY_PATH"):
+        assert name in outer and any(x.startswith(name + "=") for x in inner)
+    for name in ("HOME", "WAYLAND_DISPLAY", "XDG_SESSION_TYPE", "DISPLAY"):      # the display ones must stay gamescope's own
+        assert name not in outer and not any(x.startswith(name + "=") for x in inner)
+
+
+def test_the_failure_note_lists_what_was_moved(fake_gamescope, monkeypatch):
+    monkeypatch.setenv("VK_ICD_FILENAMES", "/usr/share/vulkan/icd.d/nvidia_icd.json")
+    fake_gamescope("echo oops >&2\nkill -ABRT $$")
+    run_game(fake_gamescope.game, monkeypatch)
+    text = steamgs.failure_file().read_text()
+    assert "VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/nvidia_icd.json" in text

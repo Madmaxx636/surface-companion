@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Surface Book 2: gamescope now starts in a clean graphics environment.** The crash note from the Book 2 shows
+  gamescope still picking the GTX 1050 and failing, even with three offload settings removed and the Intel chip
+  requested, so something else in Steam's environment points it at NVIDIA. Every graphics or library setting
+  (`VK_*`, `MESA_*`, `LD_*`, `DRI_*`, `__NV*`, `__GLX*` and a few more) now goes to the game instead of gamescope,
+  and the crash note lists what was moved, so the cause shows up if this isn't it.
+
 ## 0.14.5
 
 - **Surface Book 2: gamescope is now told which graphics chip to use.** A test on the Book 2 showed gamescope runs
