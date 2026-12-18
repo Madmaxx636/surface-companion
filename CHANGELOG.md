@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.3
 
 - **If gamescope crashes while starting a game, the game now starts without it.** A crash report from the Surface
   Book 2 showed gamescope aborting at start-up with NIS scaling on a hybrid-graphics laptop, which left the game not
