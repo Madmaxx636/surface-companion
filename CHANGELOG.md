@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.2
 
 - **Installing gamescope is sturdier, and says what went wrong.** On Debian-family systems it now waits up to five
   minutes for another package manager (Discover, an update running in the background), refreshes the package lists if

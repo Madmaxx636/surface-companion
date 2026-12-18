@@ -93,7 +93,7 @@ Or build the package yourself:
 ```
 
 ```bash
-sudo apt install ./dist/surface-companion_0.14.1_all.deb
+sudo apt install ./dist/surface-companion_0.14.2_all.deb
 ```
 
 Any distribution: the install script.
