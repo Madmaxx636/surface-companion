@@ -217,7 +217,11 @@ class TuningPage(Page):
         self.gs_sharp.setValue(cfg["sharpness"])
         self.gs_overlay.set_silently(cfg["overlay"])
         native = steamgs.native_size()
-        if have and native and cfg["auto"]:
+        crashed = steamgs.last_failure()
+        if crashed:
+            self.gs_status.setText(crashed + " Its full details are in "
+                                   "~/.local/state/surface-companion/gamescope-failure.txt.")
+        elif have and native and cfg["auto"]:
             self.gs_status.setText(steamgs.describe_auto(native) + " Switch the automatic setting off to choose "
                                    "the resolution and scaler yourself.")
         elif have and native and cfg["scale"] != "native":

@@ -156,3 +156,53 @@ def test_the_game_launcher_runs_what_it_is_given(steam, monkeypatch):
     steamgs.game_main(["game", "-x"])
     assert seen == [["game", "-x"]]
     assert steamgs.game_main([]) == 2
+
+
+# ------------------------------------------------------------------ gamescope crashing on start
+
+@pytest.fixture
+def fake_gamescope(steam, monkeypatch, tmp_path):
+    """A stand-in gamescope that does what the test script says, and a game that leaves a mark when it runs."""
+    mark = tmp_path / "game-ran"
+    game = tmp_path / "game.sh"
+    game.write_text(f"#!/bin/sh\necho ran >> {mark}\n")
+    game.chmod(0o755)
+    gs = tmp_path / "gamescope"
+    monkeypatch.setattr(steamgs, "gamescope_path", lambda: str(gs))
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+
+    def make(body):
+        gs.write_text("#!/bin/sh\n" + body + "\n")
+        gs.chmod(0o755)
+        steamgs.configure(enabled=True, auto=False)
+    make.game, make.mark = str(game), mark
+    return make
+
+
+def run_game(game, monkeypatch):
+    """game_main ends by replacing the process when it falls back; catch that instead."""
+    started = []
+    monkeypatch.setattr(steamgs.os, "execvp", lambda f, a: started.append(a))
+    return steamgs.game_main([game]), started
+
+
+def test_a_gamescope_that_aborts_on_start_falls_back_to_the_game_and_says_why(fake_gamescope, monkeypatch):
+    fake_gamescope("echo 'terminate called after throwing an instance of std::runtime_error' >&2\nkill -ABRT $$")
+    code, started = run_game(fake_gamescope.game, monkeypatch)
+    assert started == [[fake_gamescope.game]]
+    note = steamgs.last_failure()
+    assert "SIGABRT" in note and "terminate called" in note and "without it" in note
+
+
+def test_a_gamescope_that_runs_normally_is_left_alone_and_clears_the_old_note(fake_gamescope, monkeypatch):
+    fake_gamescope("exit 0")
+    steamgs.failure_file().parent.mkdir(parents=True, exist_ok=True)
+    steamgs.failure_file().write_text("2026-01-01 00:00: old\n")
+    code, started = run_game(fake_gamescope.game, monkeypatch)
+    assert code == 0 and started == [] and steamgs.last_failure() == ""
+
+
+def test_the_games_own_failure_is_not_mistaken_for_a_gamescope_crash(fake_gamescope, monkeypatch):
+    fake_gamescope("exit 3")
+    code, started = run_game(fake_gamescope.game, monkeypatch)
+    assert code == 3 and started == [] and steamgs.last_failure() == ""

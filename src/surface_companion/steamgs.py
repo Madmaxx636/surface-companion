@@ -262,16 +262,89 @@ def plan_game(game: list[str], env: dict | None = None) -> list[str]:
     return game_command(cfg, game, native_size(), gs, mango=sysfs.have("mangoapp"))
 
 
+STARTUP_SECONDS = 15           # gamescope dying from a signal this soon after it starts means it never got going
+
+
+def failure_file() -> Path:
+    return sysfs.p(str(_home() / ".local/state/surface-companion/gamescope-failure.txt"))
+
+
+def last_failure() -> str:
+    """One line about the last time gamescope crashed starting a game, or ''."""
+    try:
+        text = failure_file().read_text(errors="replace").strip().splitlines()
+    except OSError:
+        return ""
+    return text[0] if text else ""
+
+
+def _record_failure(command: list[str], signal_name: str, errors: str) -> None:
+    import time
+    tail = [x for x in errors.strip().splitlines() if x.strip()][-6:]
+    why = next((x for x in reversed(tail) if "terminate called" in x or "what()" in x or "rror" in x),
+               tail[-1] if tail else "no message")
+    try:
+        failure_file().parent.mkdir(parents=True, exist_ok=True)
+        failure_file().write_text(f"{time.strftime('%Y-%m-%d %H:%M')}: gamescope stopped with {signal_name} while "
+                                  f"starting a game, so the game was started without it ({why[:160]}).\n"
+                                  f"Command: {' '.join(command)}\n" + "\n".join(tail) + "\n")
+    except OSError:
+        pass
+
+
+def _run_watched(argv: list[str]) -> tuple[int, str, float]:
+    """Run argv to the end, passing the terminal through; returns (status, last stderr text, seconds)."""
+    import signal
+    import subprocess
+    import threading
+    import time
+    started = time.monotonic()
+    child = subprocess.Popen(argv, stderr=subprocess.PIPE, text=True, errors="replace")
+    kept: list[str] = []
+
+    def pump():
+        for line in child.stderr:                          # type: ignore[union-attr]
+            sys.stderr.write(line)
+            kept.append(line)
+            del kept[:-40]
+    t = threading.Thread(target=pump, daemon=True)
+    t.start()
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, lambda n, _f: child.send_signal(n))
+    status = child.wait()
+    t.join(2)
+    return status, "".join(kept), time.monotonic() - started
+
+
 def game_main(argv: list[str] | None = None) -> int:
+    """Start the game inside gamescope. If gamescope itself crashes straight away, start the game without it
+    (and remember why) rather than leaving the player with a game that never opens."""
+    import signal
     args = sys.argv[1:] if argv is None else argv
     final = plan_game(args)
     if not final:
         return 2
+    if final == list(args):
+        try:
+            os.execvp(final[0], final)
+        except OSError as e:
+            print(f"surface-companion-game: could not start {final[0]}: {e}", file=sys.stderr)
+            return 127
+        return 0                                           # only reached if exec was replaced (tests)
     try:
-        os.execvp(final[0], final)
+        status, errors, seconds = _run_watched(final)
     except OSError as e:
-        print(f"surface-companion-game: could not start {final[0]}: {e}", file=sys.stderr)
+        print(f"surface-companion-game: could not start gamescope ({e}); starting the game without it",
+              file=sys.stderr)
+        os.execvp(args[0], args)
         return 127
+    if status < 0 and seconds < STARTUP_SECONDS:
+        _record_failure(final, signal.Signals(-status).name, errors)
+        print("surface-companion-game: gamescope crashed on start; starting the game without it", file=sys.stderr)
+        os.execvp(args[0], args)
+        return 127                                         # only reached if the replacement failed
+    failure_file().unlink(missing_ok=True)                 # it got going this time; the old note is out of date
+    return status if status >= 0 else 128 - status
 
 
 def steam_running() -> bool:

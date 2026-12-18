@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **If gamescope crashes while starting a game, the game now starts without it.** A crash report from the Surface
+  Book 2 showed gamescope aborting at start-up with NIS scaling on a hybrid-graphics laptop, which left the game not
+  opening at all. When gamescope dies from a signal within 15 seconds, the launcher starts the game normally instead,
+  writes what gamescope said to `~/.local/state/surface-companion/gamescope-failure.txt`, and the Steam card shows
+  the one-line reason until gamescope next runs properly. A game that exits on its own, even with an error, is never
+  started twice.
+
 ## 0.14.2
 
 - **Installing gamescope is sturdier, and says what went wrong.** On Debian-family systems it now waits up to five
