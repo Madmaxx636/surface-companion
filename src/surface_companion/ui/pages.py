@@ -1617,6 +1617,16 @@ class SoftwarePage(Page):
         self.upd.add_layout(r)
         self.body.addWidget(self.upd)
 
+        self.krn = Card("Kernel and rolling back")
+        self.krn.add(label("If an update breaks something (a dead keyboard, no Wi-Fi, a black screen), start an older "
+                           "kernel. Old kernels stay installed, and the choice sticks across later updates until you "
+                           "go back to the newest.", "muted"))
+        self.krn_rows = QVBoxLayout()
+        self.krn.add_layout(self.krn_rows)
+        self.krn_note = label("", "muted")
+        self.krn.add(self.krn_note)
+        self.body.addWidget(self.krn)
+
         au = Card("Automatic updates")
         self.au_on = Toggle()
         self.au_on.clicked.connect(lambda on: self.act("set_updates", {"enabled": on}, ok=lambda _: self.load_updates()))
@@ -1820,9 +1830,45 @@ class SoftwarePage(Page):
                              + (told[1] if told else "everything was up to date.")
                              + "".join(f"\nSkipped a software source: {w}" for w in r.get("warnings", [])))
 
+    def load_kernels(self):
+        self.b.call("get_kernels", ok=self.show_kernels, err=lambda m: None)
+
+    def show_kernels(self, k: dict):
+        while self.krn_rows.count():
+            w = self.krn_rows.takeAt(0).widget()
+            if w:
+                w.deleteLater()
+        self.krn.setVisible(len(k["kernels"]) > 1)
+        for e in k["kernels"][:6]:
+            tags = [t for t, on in (("running now", e["running"]), ("chosen to start", e["pinned"]),
+                                    ("newest", e["newest"])) if on]
+            if e["pinned"] or (not k["pinned"] and e["newest"]):
+                ctl = Pill("Starts at boot", "good")
+            elif k["can_pin"]:
+                ctl = button("Start this one", on_click=lambda rel=e["release"]: self.pin_kernel(rel))
+            else:
+                ctl = Pill("Pick it in the boot menu", "muted")
+            self.krn_rows.addWidget(Row(e["release"], ", ".join(tags), ctl))
+        if k["pinned"]:
+            self.krn_rows.addWidget(button("Go back to starting the newest kernel", on_click=self.unpin_kernel))
+        self.krn_note.setText("" if k["can_pin"] else
+                              "This system can't change the starting kernel from here. Hold Shift while it starts, "
+                              "open Advanced options and pick the older kernel.")
+
+    def pin_kernel(self, release: str):
+        if confirm(self, f"Start {release} from now on?",
+                   "Updates will still install newer kernels, but they won't start until you go back to the newest.",
+                   "Restart afterwards to use it. You will be asked for your password.", "Use this kernel"):
+            self.win.run_job("Choosing the kernel", "pin_kernel", {"release": release},
+                             lambda ok, m: self.load_kernels())
+
+    def unpin_kernel(self):
+        self.win.run_job("Choosing the kernel", "unpin_kernel", {}, lambda ok, m: self.load_kernels())
+
     def on_show(self):
         self.load_password()
         self.load_updates()
+        self.load_kernels()
         self.b.call("get_software", ok=self.render, err=self.win.toast)
         if self.win.advanced:
             self.refresh_usb()

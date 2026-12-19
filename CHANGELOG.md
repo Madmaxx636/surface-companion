@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Roll back to an older kernel.** Software & Updates has a new "Kernel and rolling back" card listing the installed
+  kernels. "Start this one" makes GRUB start that kernel from now on (Debian and Ubuntu with GRUB); later updates still
+  install newer kernels but they no longer become the one that starts, until you go back to the newest. The
+  update notification now says where to find this when an update brought a new kernel.
+
 ## 0.14.6
 
 - **Surface Book 2: gamescope now starts in a clean graphics environment.** The crash note from the Book 2 shows

@@ -16,7 +16,7 @@ import urllib.request
 from pathlib import Path
 from typing import Callable
 
-from . import __version__, automation, sysfs
+from . import __version__, automation, kernels, sysfs
 from .hw import battery
 from .pkg import catalog, distro as dist, usbkit
 
@@ -211,6 +211,7 @@ def run(log: Log, family: str | None = None, now: Callable[[], float] = time.tim
         return None
     family = family or dist.detect().family
     updated, errors = {"surface": 0, "app": None}, []
+    kernels_before = set(kernels.installed())
     warnings: list[str] = []
     steps = {"surface": lambda: update_surface(family, log, warnings), "app": lambda: update_app(family, log)}
     for part, step in steps.items():          # the app last: installing it restarts the background service
@@ -222,7 +223,8 @@ def run(log: Log, family: str | None = None, now: Callable[[], float] = time.tim
             log(f"{part}: {e}")
             errors.append(f"{part}: {e}")
     s = load()                                 # settings may have changed while this ran
-    result = {"t": int(now()), "updated": updated, "errors": errors, "warnings": warnings, "restart": restart_needed(family)}
+    result = {"t": int(now()), "updated": updated, "errors": errors, "warnings": warnings, "restart": restart_needed(family),
+              "new_kernel": next(iter(sorted(set(kernels.installed()) - kernels_before, key=kernels._key, reverse=True)), "")}
     s.update(last_run=0 if errors else int(now()), force=False, result=result)
     save(s)
     return result
@@ -240,6 +242,8 @@ def describe(result: dict) -> tuple[str, str] | None:
         text = "Updated " + ", ".join(done) + "."
         if result.get("restart"):
             text += " Restart soon to finish."
+        if result.get("new_kernel"):
+            text += " If something stops working after the restart, choose the older kernel under Software & Updates."
         if result.get("errors"):
             text += " Some updates failed."
         return "Updates installed", text
