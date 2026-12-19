@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.15.4
 
 - **Change logs for the app and the kernel.** Software & Updates has a "What's new" card. "App changes" shows this
   app's history (the full CHANGELOG is now installed with the package). "Kernel changes" shows the linux-surface kernel's
