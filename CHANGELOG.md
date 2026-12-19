@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.15.3
 
 - README has a screenshot of every page, taken from the running app.
 - Small layout tidy-ups: the stutter recorder and kernel cards no longer leave an empty gap, and the System test page
