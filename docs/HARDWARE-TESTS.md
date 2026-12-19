@@ -87,3 +87,13 @@ Steam in gamescope (either machine, with Steam installed from the .deb)
 Fresh Kubuntu from the drive, run setup once, then play for an hour with no manual steps.
 
 - [ ] No freeze, no driver hang, no password prompts, no error notifications.
+
+## Kernel card (Software & Updates)
+
+- [ ] The card lists the installed kernels, newest first, with "running now" on the current one.
+- [ ] "Start this one" on an older Surface kernel asks for the password, then after a restart `uname -r` shows it. A
+      newer kernel installed later does not become the one that starts.
+- [ ] "Go back to starting the newest kernel" removes the choice; after a restart the newest runs again.
+- [ ] "Delete N old kernels" lists them, keeps the running one, the chosen one and the two newest of each kind, and
+      `ls /boot/vmlinuz-*` shows the rest gone. The system still starts.
+- [ ] Gamescope game resolution: Low, Ultra performance and Minimum start a game at a small picture without a crash.

@@ -261,7 +261,7 @@ def lock(timeout: float = 600):
                 break
             except OSError:
                 if time.monotonic() > end:
-                    raise RuntimeError("Another fix is being applied; try again in a moment")
+                    raise RuntimeError("Another fix is being applied; try again in a moment") from None
                 time.sleep(1)
         try:
             yield

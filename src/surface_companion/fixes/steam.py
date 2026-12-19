@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .. import steamgames, steamgs, sysfs
 from ..hw import book
-from .base import Ctx, Log, MARK, sh, write_managed, remove_managed, is_managed
+from .base import Ctx, Log, sh, write_managed, remove_managed
 
 WIKI = "https://github.com/linux-surface/surface-hotplug/wiki"
 ENV = {"__NV_PRIME_RENDER_OFFLOAD": "1", "__GLX_VENDOR_LIBRARY_NAME": "nvidia", "__VK_LAYER_NV_optimus": "NVIDIA_only"}

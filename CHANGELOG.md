@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- **The graphics-chip-per-app list is folded away.** It starts closed with a one-line summary ("4 on NVIDIA, 8 on
+  Intel"); opening it shows a search box and a short scrolling window instead of a page-long list.
+- **Updates say what they are doing.** The Automatic updates card shows a live line and progress bar while an update
+  runs ("Looking for new Surface packages", "Downloading Surface Companion 0.15.2 (40%)", "Installing 3 Surface package
+  updates"). The finished notification names the packages that changed.
+- **Jobs show progress.** The window for installs, fixes and other jobs now has a progress bar (moving, or the real
+  percentage when the output gives one), the time so far and the latest step in plain view, and ends with
+  "Done." or "Failed: …".
+- **Fixed: the Software & Updates page failed to draw** when Surface packages were installed but the linux-surface
+  repository was missing (a variable was used before it was set; present since 0.2.0). It now shows the "repository isn't
+  set up" banner as intended.
+- Removed unused imports and variables found by a lint pass, and added the Gaming and kernel features to the README
+  and the hardware test checklist.
+
 ## 0.15.1
 
 - **Lower game resolutions for gamescope.** Three new choices for the game resolution: Low (42%), Ultra performance

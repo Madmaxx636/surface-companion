@@ -181,7 +181,7 @@ disk-unlock screen" fix does this after install.
 
 # ------------------------------------------------------------------ the release .deb
 
-def fetch_release_deb(dest: Path, log: Log, opener=urllib.request.urlopen) -> str:
+def fetch_release_deb(dest: Path, log: Log, opener=urllib.request.urlopen, progress=None) -> str:
     """Download the newest release's .deb and its .sha256 and check them against each other. Returns the file name."""
     with opener(RELEASE_API, timeout=30) as r:
         rel = json.loads(r.read().decode())
@@ -191,7 +191,17 @@ def fetch_release_deb(dest: Path, log: Log, opener=urllib.request.urlopen) -> st
         raise BundleError("The latest release has no .deb with a checksum file.")
     log(f"downloading {deb} ({rel.get('tag_name', '?')})")
     with opener(assets[deb], timeout=120) as r:
-        data = r.read()
+        total = int((getattr(r, "headers", None) or {}).get("Content-Length") or 0) if hasattr(r, "headers") else 0
+        chunks, got = [], 0
+        while True:
+            chunk = r.read(65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            got += len(chunk)
+            if progress:
+                progress(got, total)
+        data = b"".join(chunks)
     with opener(assets[deb + ".sha256"], timeout=30) as r:
         want = r.read().decode().split()[0].lower()
     got = hashlib.sha256(data).hexdigest()

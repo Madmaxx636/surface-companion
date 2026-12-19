@@ -12,7 +12,6 @@ import sys
 import time
 from typing import Callable
 
-from . import sysfs
 from .hw import battery, clocks, thermal
 
 ABORT_C = 95.0
@@ -89,8 +88,8 @@ def run(seconds: int, log: Callable[[str], None], spawn=spawn_burners, take=samp
         status, summary = "skip", aborted
     elif throttled or drop:
         status = "warn"
-        summary = (f"The CPU slowed down under load" + (f" (from {first / 1000:.1f} GHz to about {avg_late / 1000:.1f} GHz)" if drop else "")
-                   + (f", thermal throttling was active" if throttled else "") + f". Peak {peak:.0f} °C." if peak is not None else ".")
+        summary = ("The CPU slowed down under load" + (f" (from {first / 1000:.1f} GHz to about {avg_late / 1000:.1f} GHz)" if drop else "")
+                   + (", thermal throttling was active" if throttled else "") + f". Peak {peak:.0f} °C." if peak is not None else ".")
     else:
         status = "ok"
         summary = (f"Held about {sum(clk) / len(clk) / 1000:.1f} GHz for {len(samples)} s with no throttling, peak {peak:.0f} °C."

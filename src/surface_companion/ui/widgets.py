@@ -102,6 +102,40 @@ class Toggle(QAbstractButton):
         p.drawEllipse(QRectF(x, 3, 18, 18))
 
 
+class Collapsible(QWidget):
+    """A one-line header with a summary that opens and closes a body. Closed until the person opens it."""
+    def __init__(self, title: str, summary: str = "", opened: bool = False):
+        super().__init__()
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(6)
+        self.title = title
+        self.head = QPushButton()
+        self.head.setObjectName("link")
+        self.head.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.head.setStyleSheet("text-align: left;")
+        self.head.clicked.connect(lambda _=False: self.set_open(not self.opened))
+        lay.addWidget(self.head)
+        self.body = QWidget()
+        self.body_lay = QVBoxLayout(self.body)
+        self.body_lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(self.body)
+        self.summary = summary
+        self.set_open(opened)
+
+    def set_summary(self, text: str):
+        self.summary = text
+        self._label()
+
+    def _label(self):
+        self.head.setText(f"{'▾' if self.opened else '▸'}  {self.summary or self.title}")
+
+    def set_open(self, on: bool):
+        self.opened = on
+        self.body.setVisible(on)
+        self._label()
+
+
 class Row(QWidget):
     """Title + description on the left, a control on the right."""
     def __init__(self, title: str, desc: str = "", control: QWidget | None = None):

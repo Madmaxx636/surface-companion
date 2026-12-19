@@ -32,7 +32,8 @@ def state_path() -> Path:
 
 
 def load() -> dict:
-    s = {"enabled": False, "parts": {p: True for p in PARTS}, "last_run": 0, "force": False, "result": None}
+    s = {"enabled": False, "parts": {p: True for p in PARTS}, "last_run": 0, "force": False, "result": None,
+         "running": None}
     try:
         saved = json.loads(state_path().read_text())
     except (OSError, ValueError):
@@ -52,6 +53,16 @@ def save(s: dict) -> None:
     tmp.write_text(json.dumps(s, indent=1))
     os.chmod(tmp, 0o644)
     os.replace(tmp, p)
+
+
+def step(text: str, percent: int | None = None) -> None:
+    """Record what an update run is doing right now, for the Software page. Never lets a write problem stop the run."""
+    try:
+        s = load()
+        s["running"] = {"text": text, "percent": percent, "t": int(time.time())}
+        save(s)
+    except OSError:
+        pass
 
 
 def configure(enabled: bool | None = None, parts: dict | None = None) -> None:
@@ -134,7 +145,7 @@ def _surface_source() -> str | None:
     return None
 
 
-def update_surface(family: str, log: Log, warnings: list[str] | None = None) -> int:
+def update_surface(family: str, log: Log, warnings: list[str] | None = None, names: list[str] | None = None) -> int:
     """Upgrade only the installed linux-surface packages (and whatever they strictly need). Returns how many."""
     pkgs = surface_packages(family)
     if not pkgs:
@@ -146,6 +157,7 @@ def update_surface(family: str, log: Log, warnings: list[str] | None = None) -> 
         if src:      # refresh the linux-surface list only; the rest of the system is not this app's business
             refresh += ["-o", f"Dir::Etc::sourcelist={src}", "-o", "Dir::Etc::sourceparts=-",
                         "-o", "APT::Get::List-Cleanup=0"]
+        step("Looking for new Surface packages")
         refreshed = _run(refresh, log, ok=(0, 100))
         if refreshed.returncode:
             for line in [x[2:].strip() for x in refreshed.stderr.splitlines() if x.startswith("E:")] or \
@@ -156,14 +168,18 @@ def update_surface(family: str, log: Log, warnings: list[str] | None = None) -> 
         keep = ["-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"]
         plan = _run(["apt-get", "-s", "install", "--only-upgrade", *pkgs], log).stdout
         n = sum(1 for line in plan.splitlines() if line.startswith("Inst "))
+        if names is not None:
+            names.extend(line.split()[1] for line in plan.splitlines() if line.startswith("Inst ") and len(line.split()) > 1)
         if any(line.startswith("Remv ") for line in plan.splitlines()):
             raise RuntimeError("updating the Surface packages would remove other packages; update them by hand")
         if n:
+            step(f"Installing {n} Surface package update{'s' if n != 1 else ''}")
             _run(["apt-get", "-y", *keep, "install", "--only-upgrade", *pkgs], log)
     elif family == "fedora":
         listed = _run(["dnf", "-q", "check-update", "--refresh", *pkgs], log, ok=(0, 100))
         n = sum(1 for line in listed.stdout.splitlines() if len(line.split()) == 3) if listed.returncode == 100 else 0
         if n:
+            step(f"Installing {n} Surface package update{'s' if n != 1 else ''}")
             _run(["dnf", "-y", "upgrade", *pkgs], log)
     elif family == "arch":
         note = ("On Arch, update the Surface packages with the rest of the system (pacman -Syu); "
@@ -185,12 +201,22 @@ def update_app(family: str, log: Log, opener=urllib.request.urlopen) -> str | No
     """Install a newer release's .deb, after checking it against the checksum published with it."""
     if family != "debian":
         return None
+    step("Checking for a new Surface Companion")
     with opener(usbkit.RELEASE_API, timeout=30) as r:
         tag = json.loads(r.read().decode()).get("tag_name", "")
     if _version(tag) <= _version(__version__):
         return None
     CACHE.mkdir(parents=True, exist_ok=True)
-    name = usbkit.fetch_release_deb(CACHE, log, opener)
+    last = [-10]
+
+    def progress(got: int, total: int) -> None:
+        pct = int(got * 100 / total) if total else None
+        if pct is None or pct - last[0] >= 10 or pct == 100:
+            last[0] = pct if pct is not None else last[0]
+            step(f"Downloading Surface Companion {tag.lstrip('v')}", pct)
+    step(f"Downloading Surface Companion {tag.lstrip('v')}", 0)
+    name = usbkit.fetch_release_deb(CACHE, log, opener, progress)
+    step(f"Installing Surface Companion {tag.lstrip('v')}")
     _run(["apt-get", "install", "-y", str(CACHE / name)], log)
     return tag.lstrip("v")
 
@@ -213,7 +239,8 @@ def run(log: Log, family: str | None = None, now: Callable[[], float] = time.tim
     updated, errors = {"surface": 0, "app": None}, []
     kernels_before = set(kernels.installed())
     warnings: list[str] = []
-    steps = {"surface": lambda: update_surface(family, log, warnings), "app": lambda: update_app(family, log)}
+    names: list[str] = []
+    steps = {"surface": lambda: update_surface(family, log, warnings, names), "app": lambda: update_app(family, log)}
     for part, step in steps.items():          # the app last: installing it restarts the background service
         if not s["parts"].get(part):
             continue
@@ -223,9 +250,9 @@ def run(log: Log, family: str | None = None, now: Callable[[], float] = time.tim
             log(f"{part}: {e}")
             errors.append(f"{part}: {e}")
     s = load()                                 # settings may have changed while this ran
-    result = {"t": int(now()), "updated": updated, "errors": errors, "warnings": warnings, "restart": restart_needed(family),
+    result = {"t": int(now()), "updated": updated, "errors": errors, "warnings": warnings, "restart": restart_needed(family), "packages": names[:20],
               "new_kernel": next(iter(sorted(set(kernels.installed()) - kernels_before, key=kernels._key, reverse=True)), "")}
-    s.update(last_run=0 if errors else int(now()), force=False, result=result)
+    s.update(last_run=0 if errors else int(now()), force=False, result=result, running=None)
     save(s)
     return result
 
@@ -235,7 +262,9 @@ def describe(result: dict) -> tuple[str, str] | None:
     u = result.get("updated") or {}
     done = []
     if u.get("surface"):
-        done.append(f"{u['surface']} Surface package{'s' if u['surface'] != 1 else ''}")
+        pk = result.get("packages") or []
+        shown = ", ".join(pk[:3]) + (f" and {len(pk) - 3} more" if len(pk) > 3 else "") if pk else ""
+        done.append(f"{u['surface']} Surface package{'s' if u['surface'] != 1 else ''}" + (f" ({shown})" if shown else ""))
     if u.get("app"):
         done.append(f"Surface Companion {u['app']}")
     if done:

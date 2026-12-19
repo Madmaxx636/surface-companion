@@ -8,7 +8,6 @@ from __future__ import annotations
 import os
 import re
 import urllib.request
-from pathlib import Path
 
 from .. import sysfs
 from ..device import REBOOT_PCI_MODELS, MARVELL_MODELS, INTEL_12TH, PINCTRL_ICELAKE, PINCTRL_TIGERLAKE

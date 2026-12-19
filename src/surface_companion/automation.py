@@ -6,7 +6,6 @@ Both are inactive until configured; "System" means they are off and the app does
 """
 from __future__ import annotations
 
-import time
 from typing import Callable
 
 from . import sysfs

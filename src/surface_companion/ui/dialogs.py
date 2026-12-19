@@ -1,10 +1,13 @@
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import (QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QScrollArea,
-                             QVBoxLayout, QWidget)
+import re
+import time
 
-from . import icons, theme
+from PyQt6.QtCore import QTimer, Qt
+from PyQt6.QtWidgets import (QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QProgressBar,
+                             QScrollArea, QVBoxLayout)
+
+from . import icons
 from .widgets import LogView, button, label
 
 
@@ -18,13 +21,21 @@ class JobDialog(QDialog):
         lay = QVBoxLayout(self)
         self.heading = label(title, "h2")
         self.status = label("Waiting for permission...", "muted")
+        self.now = label("", "muted")
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 0)                      # moving until a percentage shows up in the output
+        self.bar.setTextVisible(False)
+        self.bar.setMaximumHeight(8)
+        self.started = time.monotonic()
+        self.clock = QTimer(self, interval=1000)
+        self.clock.timeout.connect(self._tick)
         self.log = LogView()
         self.close_btn = button("Close", on_click=self.accept)
         self.close_btn.setEnabled(False)
         row = QHBoxLayout()
         row.addStretch(1)
         row.addWidget(self.close_btn)
-        for w in (self.heading, self.status, self.log):
+        for w in (self.heading, self.status, self.bar, self.now, self.log):
             lay.addWidget(w)
         lay.addLayout(row)
         self.finished_ok = None
@@ -36,7 +47,24 @@ class JobDialog(QDialog):
             self._finish(True, "Done")
             return
         self.status.setText("Working... this can take a few minutes.")
-        self.backend.track(job, self.log.add, self._finish)
+        self.started = time.monotonic()
+        self.clock.start()
+        self.backend.track(job, self._line, self._finish)
+
+    def _tick(self):
+        secs = int(time.monotonic() - self.started)
+        self.status.setText(f"Working... {secs // 60}:{secs % 60:02d} so far. You can keep this window open or come back to it.")
+
+    def _line(self, line: str):
+        self.log.add(line)
+        text = line.strip()
+        if not text:
+            return
+        pct = re.search(r"(\d{1,3})\s*%", text)
+        if pct and int(pct.group(1)) <= 100:
+            self.bar.setRange(0, 100)
+            self.bar.setValue(int(pct.group(1)))
+        self.now.setText("Now: " + (text if len(text) < 110 else text[:107] + "…"))
 
     def _failed(self, msg):
         self.log.add(msg)
@@ -44,7 +72,11 @@ class JobDialog(QDialog):
 
     def _finish(self, ok, msg):
         self.finished_ok = ok
-        self.status.setText(("Finished: " if ok else "Failed: ") + msg)
+        self.clock.stop()
+        self.bar.setRange(0, 100)
+        self.bar.setValue(100 if ok else 0)
+        self.now.setText("")
+        self.status.setText(("Done. " if ok else "Failed: ") + msg)
         self.close_btn.setEnabled(True)
         self.close_btn.setObjectName("primary")
         self.close_btn.style().unpolish(self.close_btn)

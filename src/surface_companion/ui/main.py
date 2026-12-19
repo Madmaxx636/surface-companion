@@ -3,8 +3,7 @@ from __future__ import annotations
 from collections import defaultdict, deque
 
 from PyQt6.QtCore import QTimer, Qt
-from PyQt6.QtGui import QAction
-from PyQt6.QtWidgets import (QMenu as _QMenu, QButtonGroup, QFrame, QHBoxLayout, QLabel, QMainWindow, QMenu, QPushButton,
+from PyQt6.QtWidgets import (QMenu as _QMenu, QButtonGroup, QFrame, QHBoxLayout, QLabel, QMainWindow, QPushButton,
                              QStackedWidget, QTabBar, QSystemTrayIcon, QVBoxLayout, QWidget)
 
 from . import icons, prefs, theme

@@ -6,11 +6,12 @@ import time
 from pathlib import Path
 
 from PyQt6.QtCore import QTimer
-from PyQt6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QSpinBox, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import (QCheckBox, QComboBox, QFrame, QHBoxLayout, QLineEdit, QScrollArea, QSpinBox, QVBoxLayout,
+                             QWidget)
 
 from .. import gpuapps, recorder, steamgs
 from .pages import Page
-from .widgets import Card, Row, Toggle, button, label
+from .widgets import Card, Collapsible, Row, Toggle, button, label
 
 
 class TuningPage(Page):
@@ -60,9 +61,23 @@ class TuningPage(Page):
         self.auto.clicked.connect(self._set_automatic)
         self.apps_card.add(Row("Choose automatically", "Games and game launchers start on NVIDIA, everything else on "
                                "Intel. It takes effect the next time an app is started.", self.auto))
+        self.app_fold = Collapsible("Choose for each app")
+        self.app_find = QLineEdit()
+        self.app_find.setPlaceholderText("Find an app")
+        self.app_find.setClearButtonEnabled(True)
+        self.app_find.textChanged.connect(self._filter_apps)
+        self.app_fold.body_lay.addWidget(self.app_find)
         self.app_list = QWidget()
-        QVBoxLayout(self.app_list).setContentsMargins(0, 0, 0, 0)
-        self.apps_card.add(self.app_list)
+        _l = QVBoxLayout(self.app_list)
+        _l.setContentsMargins(0, 0, 8, 0)
+        _l.setSpacing(0)
+        self.app_scroll = QScrollArea()
+        self.app_scroll.setWidgetResizable(True)
+        self.app_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.app_scroll.setFixedHeight(220)             # a short window onto the list, never a page-long scroll
+        self.app_scroll.setWidget(self.app_list)
+        self.app_fold.body_lay.addWidget(self.app_scroll)
+        self.apps_card.add(self.app_fold)
         self.apps_card.hide()
         self.body.addWidget(self.apps_card)
 
@@ -237,13 +252,35 @@ class TuningPage(Page):
         lay = self.app_list.layout()
         while lay.count():
             lay.takeAt(0).widget().deleteLater()
-        for app in gpuapps.apps():
+        apps = gpuapps.apps()
+        for app in apps:
             pick = QComboBox()
             pick.addItems(["Intel", "NVIDIA"])
             pick.setCurrentIndex(app["gpu"] == "nvidia")
             pick.setEnabled(not app["yours"])
-            pick.activated.connect(lambda i, a=app["id"]: gpuapps.choose(a, "nvidia" if i else "intel"))
-            lay.addWidget(Row(app["name"], "You have your own menu entry for this one." if app["yours"] else "", pick))
+            pick.activated.connect(lambda i, a=app["id"]: self._pick_app(a, "nvidia" if i else "intel"))
+            row = Row(app["name"], "You have your own menu entry for this one." if app["yours"] else "", pick)
+            row.setProperty("appname", app["name"].lower())
+            lay.addWidget(row)
+        lay.addStretch(1)
+        self._summarize_apps(apps)
+        self._filter_apps(self.app_find.text())
+
+    def _summarize_apps(self, apps=None):
+        apps = gpuapps.apps() if apps is None else apps
+        n = sum(1 for a in apps if a["gpu"] == "nvidia")
+        self.app_fold.set_summary(f"Choose for each app ({n} on NVIDIA, {len(apps) - n} on Intel)")
+
+    def _pick_app(self, app_id: str, gpu: str):
+        gpuapps.choose(app_id, gpu)
+        self._summarize_apps()
+
+    def _filter_apps(self, text: str):
+        text = text.strip().lower()
+        for i in range(self.app_list.layout().count()):
+            w = self.app_list.layout().itemAt(i).widget()
+            if w is not None:
+                w.setVisible(not text or text in (w.property("appname") or ""))
 
     def _set_automatic(self):
         gpuapps.set_automatic(self.auto.isChecked())

@@ -589,6 +589,30 @@ def test_fixes_page_shows_conflicts_without_an_apply_button_and_the_software_pag
     w.close()
 
 
+def test_software_page_renders_without_the_repository_and_the_kernel_card_lists_kernels(root, monkeypatch):
+    """Used to crash with an undefined name when Surface packages were installed but the repository was missing."""
+    from PyQt6.QtWidgets import QLabel, QPushButton
+    app, w, saved = _win(monkeypatch)
+    sw = w.pages["software"]
+    data = {"distro": {"name": "Ubuntu", "family": "debian", "immutable": False},
+            "system": {"kernel": "k", "surface_kernel": True, "repo": False, "secure_boot": "enabled", "tlp": False},
+            "assessment": {"level": "supported", "reasons": []}, "nvidia": {},
+            "components": [{"id": "kernel", "title": "Kernel", "why": "w", "installable": False, "reason": "",
+                            "installed": "7.3.9-2", "reboot": False}]}
+    sw.render(data)
+    texts = [lb.text() for lb in sw.findChildren(QLabel)]
+    assert any("repository isn't set up" in t for t in texts)
+    ks = {"kernels": [{"release": "7.3.9-2-surface", "running": True, "pinned": False, "newest": True, "surface": True},
+                      {"release": "7.3.9-1-surface", "running": False, "pinned": False, "newest": False, "surface": True},
+                      {"release": "7.0.0-38-generic", "running": False, "pinned": False, "newest": False, "surface": False}],
+          "running": "7.3.9-2-surface", "pinned": "", "newest": "7.3.9-2-surface", "previous": "7.3.9-1-surface",
+          "can_pin": True, "removable": ["7.0.0-38-generic"]}
+    sw.show_kernels(ks)
+    buttons = [b.text() for b in sw.krn.findChildren(QPushButton)]
+    assert "Delete 1 old kernel" in buttons and buttons.count("Start this one") == 2
+    w.close()
+
+
 def test_power_limits_card_asks_before_raising_and_widens_the_sliders(monkeypatch):
     """Max performance and the raise switch ask first; a "no" leaves the setting alone; a "yes" sends it."""
     import types
@@ -683,3 +707,35 @@ def test_steam_card_notices_gamescope_being_installed_and_survives_a_bad_save(ro
     page._steam_set(scale="quality")                                 # must not raise
     assert toasts and "Couldn't save" in toasts[-1]
     page.hide()
+
+
+def test_job_dialog_shows_percentages_and_what_it_is_doing(monkeypatch):
+    import types
+    app = _app()  # noqa: F841 - must stay referenced or Qt aborts
+    from surface_companion.ui.dialogs import JobDialog
+    b = types.SimpleNamespace(call=lambda *a, **k: None)
+    d = JobDialog(None, b, "Updating", "x", {})
+    d._line("Get:1 http://example/pkg  42% [1 Packages 3 MB]")
+    assert d.bar.maximum() == 100 and d.bar.value() == 42 and d.now.text().startswith("Now: Get:1")
+    d._finish(True, "Complete.")
+    assert d.bar.value() == 100 and d.status.text().startswith("Done.") and d.close_btn.isEnabled()
+
+
+def test_the_graphics_chip_list_starts_closed_and_can_be_searched(root, monkeypatch):
+    import types
+    app = _app()  # noqa: F841 - must stay referenced or Qt aborts
+    from surface_companion import gpuapps
+    from surface_companion.ui import tuning
+    monkeypatch.setattr(gpuapps, "apps", lambda: [{"id": "a", "name": "Blender", "gpu": "nvidia", "yours": False},
+                                                  {"id": "b", "name": "Firefox", "gpu": "intel", "yours": False}])
+    win = types.SimpleNamespace(backend=types.SimpleNamespace(call=lambda *a, **k: None), toast=lambda m: None,
+                                goto=lambda k: None, register=lambda *a, **k: None,
+                                state={"book": {"dgpu": {"present": True}}})
+    page = tuning.TuningPage(win)
+    page._fill_apps()
+    assert not page.app_fold.opened and page.app_fold.head.text().startswith("▸")
+    assert "1 on NVIDIA, 1 on Intel" in page.app_fold.head.text()
+    page.app_find.setText("fire")
+    vis = [page.app_list.layout().itemAt(i).widget().isVisibleTo(page.app_list)
+           for i in range(2)]
+    assert vis == [False, True]

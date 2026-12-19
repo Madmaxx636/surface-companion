@@ -4,15 +4,15 @@ import subprocess
 import time
 from pathlib import Path
 
-from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel,
-                             QLineEdit, QScrollArea, QVBoxLayout, QWidget)
+from PyQt6.QtCore import QTimer, Qt
+from PyQt6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel,
+                             QLineEdit, QProgressBar, QScrollArea, QVBoxLayout, QWidget)
 
 from .. import fixes as fixes_mod
 from ..fixes.base import Ctx
 from ..device import Device
 from ..pkg import community, distro as dist, installmedia, usbkit
-from .dialogs import JobDialog, confirm, confirm_risk, notify
+from .dialogs import confirm, confirm_risk, notify
 from . import prefs
 from .. import handson as hands, updates
 from ..hw import throttle
@@ -1640,10 +1640,21 @@ class SoftwarePage(Page):
             t.clicked.connect(lambda on, k=key: self.act("set_updates", {"parts": {k: on}},
                                                          ok=lambda _: self.load_updates()))
             au.add(Row(title, desc, t))
+        self.au_now = label("", "muted")
+        self.au_now.hide()
+        au.add(self.au_now)
+        self.au_bar = QProgressBar()
+        self.au_bar.setTextVisible(False)
+        self.au_bar.setMaximumHeight(8)
+        self.au_bar.hide()
+        au.add(self.au_bar)
+        self.au_poll = QTimer(self, interval=2000)
+        self.au_poll.timeout.connect(self.load_updates)
         self.au_last = label("", "muted")
         au.add(self.au_last)
-        au.add(button("Update now", on_click=lambda: self.act("run_updates_now", ok=lambda _: self.win.toast(
-            "Updating in the background. You'll be told when it's done."))))
+        au.add(button("Update now", on_click=lambda: self.act("run_updates_now", ok=lambda _: (
+            self.win.toast("Updating in the background. Progress shows here, and you'll be told when it's done."),
+            self.au_poll.start()))))
         au.add(separator())
         self.temp_alert = Toggle()
         self.temp_alert.setChecked(prefs.get("temp_alert", True))
@@ -1821,6 +1832,20 @@ class SoftwarePage(Page):
         for k, t in self.au_parts.items():
             t.setChecked(s["parts"].get(k, False))
             t.setEnabled(s["enabled"])
+        run = s.get("running")
+        if run and time.time() - run.get("t", 0) < 1800:          # an older mark means the run died without clearing it
+            pct = run.get("percent")
+            self.au_now.setText("Updating now: " + run["text"] + (f" ({pct}%)" if pct is not None else "") + "…")
+            self.au_bar.setRange(0, 100 if pct is not None else 0)
+            if pct is not None:
+                self.au_bar.setValue(pct)
+            self.au_now.show()
+            self.au_bar.show()
+            self.au_poll.start()
+        else:
+            self.au_now.hide()
+            self.au_bar.hide()
+            self.au_poll.stop()
         r = s.get("result")
         if not r:
             self.au_last.setText("Not run yet.")
@@ -1895,6 +1920,8 @@ class SoftwarePage(Page):
                     w.deleteLater()
         distro, sysd = d["distro"], d["system"]
         asm = d.get("assessment", {"level": "supported", "reasons": []})
+        can_setup = distro["family"] in ("debian", "fedora", "arch") and not distro["immutable"] \
+            and asm["level"] != "blocked"
         if asm["level"] == "unsupported":
             self.banner_box.addWidget(Banner(
                 "<b>Unsupported system.</b> You can still install the Surface software here, but it is at your own "
@@ -1912,8 +1939,6 @@ class SoftwarePage(Page):
         self.sys_rows.addWidget(Row("Running kernel", sysd["kernel"],
                                     Pill("linux-surface" if sysd["surface_kernel"] else "Standard kernel",
                                          "good" if sysd["surface_kernel"] else "muted")))
-        can_setup = distro["family"] in ("debian", "fedora", "arch") and not distro["immutable"] \
-            and asm["level"] != "blocked"
         if sysd["repo"]:
             repo_ctl = Pill("Set up", "good")
             repo_desc = ""

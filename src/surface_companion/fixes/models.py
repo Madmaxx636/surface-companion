@@ -12,7 +12,7 @@ import re
 from .. import sysfs
 from ..hw import pen as hwpen
 from . import bootloader
-from .base import MARK, Ctx, Fix, Log, is_managed, remove_managed, sh, write_managed
+from .base import Ctx, Fix, Log, is_managed, remove_managed, sh, write_managed
 
 WIKI = "https://github.com/linux-surface/linux-surface/wiki/"
 UNTESTED = " Untested on hardware: from a user report on the wiki."

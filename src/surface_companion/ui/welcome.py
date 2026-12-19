@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 
-from PyQt6.QtCore import QEvent, QPoint, QTimer, Qt
+from PyQt6.QtCore import QPoint, QTimer, Qt
 from PyQt6.QtWidgets import (QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QProgressBar, QScrollArea,
                              QStackedWidget, QVBoxLayout, QWidget)
 

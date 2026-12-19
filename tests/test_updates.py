@@ -111,7 +111,7 @@ def test_old_settings_carry_over_and_flatpak_and_firmware_are_gone(env):
 def test_app_updates_only_to_a_newer_release(env, monkeypatch):
     release = lambda tag: (lambda url, timeout=0: io.BytesIO(('{"tag_name": "%s"}' % tag).encode()))
     assert updates.update_app("debian", lambda _: None, release("v0.0.1")) is None
-    monkeypatch.setattr(updates.usbkit, "fetch_release_deb", lambda d, log, opener: "x.deb")
+    monkeypatch.setattr(updates.usbkit, "fetch_release_deb", lambda d, log, opener, progress=None: "x.deb")
     monkeypatch.setattr(updates, "CACHE", updates.state_path().parent / "cache")
     assert updates.update_app("debian", lambda _: None, release("v99.0.0")) == "99.0.0"
     assert _mine(env)[-1][:3] == ["apt-get", "install", "-y"]
@@ -122,3 +122,28 @@ def test_notification_text():
     assert updates.describe(r) == ("Updates installed",
                                    "Updated 2 Surface packages, Surface Companion 9.0.0. Restart soon to finish.")
     assert updates.describe({"updated": {}, "errors": []}) is None
+
+
+def test_a_run_says_what_it_is_doing_and_clears_it_at_the_end(env, monkeypatch):
+    seen = []
+    real = updates.step
+    monkeypatch.setattr(updates, "step", lambda text, percent=None: (seen.append(text), real(text, percent)))
+    monkeypatch.setattr(updates, "surface_packages", lambda family: ["iptsd"])
+    _only("surface")
+    updates.run(lambda _: None, family="debian", now=lambda: 10**9)
+    assert any("Installing" in t for t in seen)
+    assert updates.load()["running"] is None
+
+
+def test_the_download_reports_how_far_it_got(tmp_path):
+    from test_usbkit import opener
+    got = []
+    updates.usbkit.fetch_release_deb(tmp_path, lambda _: None, opener(), lambda n, total: got.append(n))
+    assert got and got == sorted(got)
+
+
+def test_notification_names_the_packages():
+    r = {"updated": {"surface": 5, "app": None}, "errors": [], "restart": False,
+         "packages": ["linux-image-surface", "iptsd", "libwacom-surface", "surface-control", "x"]}
+    title, text = updates.describe(r)
+    assert "linux-image-surface, iptsd, libwacom-surface and 2 more" in text

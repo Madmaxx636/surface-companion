@@ -11,7 +11,6 @@ import pwd
 import re
 import subprocess
 import time
-from pathlib import Path
 
 from . import actionlog, sysfs
 from .hw import book

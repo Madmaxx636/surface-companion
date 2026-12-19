@@ -110,8 +110,9 @@ class Resp:
     def __init__(self, data):
         self.data = data
 
-    def read(self):
-        return self.data
+    def read(self, n=-1):
+        out, self.data = (self.data, b"") if n < 0 else (self.data[:n], self.data[n:])
+        return out
 
     def __enter__(self):
         return self
