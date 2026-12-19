@@ -64,7 +64,8 @@ graphs, every sensor, technical rows, community drivers and all fixes.
 - **Fan curve.** Surface fans are run by the embedded controller. Linux can read fan speed on some models but there
   is no interface to change the curve. The performance profile is the real lever, and `thermald` can shape CPU
   throttling (see Fixes).
-- **Install everywhere.** Debian/Ubuntu, Fedora and Arch families are supported. Anything else is either installed
+- **Install everywhere.** Debian/Ubuntu, Fedora and Arch families are supported, including Debian-based systems such as
+  Kubuntu, Linux Mint and [Wild OS](https://wildos.io) (Debian 13). Anything else is either installed
   behind a full-screen warning (see below) or refused with the reason.
 
 ## Unsupported systems and community drivers: at your own risk

@@ -56,7 +56,7 @@ def detect() -> Distro:
     d = Distro(id=kv.get("ID", ""), name=kv.get("PRETTY_NAME", kv.get("NAME", "")),
                version=kv.get("VERSION_ID", ""), codename=kv.get("VERSION_CODENAME", ""))
     for i in ids:
-        if i in ("debian", "ubuntu"):
+        if i in ("debian", "ubuntu", "wildos"):
             d.family = "debian"
         elif i in ("fedora", "rhel", "centos"):
             d.family = "fedora"
@@ -66,6 +66,8 @@ def detect() -> Distro:
             d.family = "suse"
         if d.family != "unknown":
             break
+    if d.family == "unknown" and sysfs.p("/etc/debian_version").exists() and sysfs.have("apt-get"):
+        d.family = "debian"                  # a Debian-based system that doesn't say so in os-release: not a guess
     if d.family == "unknown":
         for tool, fam in (("apt-get", "debian"), ("dnf", "fedora"), ("pacman", "arch"), ("zypper", "suse")):
             if sysfs.have(tool):

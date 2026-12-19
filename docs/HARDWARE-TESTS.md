@@ -97,3 +97,17 @@ Fresh Kubuntu from the drive, run setup once, then play for an hour with no manu
 - [ ] "Delete N old kernels" lists them, keeps the running one, the chosen one and the two newest of each kind, and
       `ls /boot/vmlinuz-*` shows the rest gone. The system still starts.
 - [ ] Gamescope game resolution: Low, Ultra performance and Minimum start a game at a small picture without a crash.
+
+## Wild OS (Debian 13, KDE, Kicksecure hardening)
+
+Not yet tried on real hardware. Install the `.deb` and check:
+
+- [ ] The app opens, and Home shows the model and "Wild OS" as the distribution, with no "not recognised" warning on
+      Software & Updates.
+- [ ] "Install everything recommended" adds the linux-surface repository and the kernel; the new kernel starts
+      (Secure Boot: enrol the key when asked).
+- [ ] Hardening doesn't get in the way: CPU power limits can be set (needs `msr` access), the performance profile
+      switches, fixes apply, and the background service stays running. Note anything AppArmor or the USB-device
+      approval blocks (`journalctl -t kernel | grep -i apparmor`).
+- [ ] Wild OS's own update server and this app's Surface-only updates don't fight each other.
+

@@ -38,6 +38,21 @@ def test_detect_family_from_id_like(root):
     assert dist.detect().family == "arch"
 
 
+def test_wild_os_and_other_debian_bases_are_recognised_without_a_warning(root, monkeypatch):
+    from surface_companion import sysfs
+    for text in ('ID=wildos\nNAME="Wild OS"\nID_LIKE=debian\nVERSION_ID="13"\nVERSION_CODENAME=trixie\n',
+                 'ID=wildos\nNAME="Wild OS"\nVERSION_ID="13"\n'):          # even if ID_LIKE is left out
+        put(root, "/etc/os-release", text)
+        d = dist.detect()
+        assert d.family == "debian" and not d.guessed and d.version == "13"
+    put(root, "/etc/os-release", "ID=mystery\n")                              # an unknown base is still only a guess
+    monkeypatch.setattr(sysfs, "have", lambda c: c == "apt-get")
+    assert dist.detect().guessed
+    put(root, "/etc/debian_version", "13.8\n")
+    d = dist.detect()
+    assert d.family == "debian" and not d.guessed
+
+
 def test_libwacom_rule():
     assert dist.libwacom_surface_ok(mkdistro("ubuntu", "debian", "26.04"))     # fixed in libwacom-surface 2.20.0
     assert dist.libwacom_surface_ok(mkdistro("ubuntu", "debian", "24.04"))

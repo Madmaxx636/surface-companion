@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Wild OS (and other Debian bases) are recognised properly.** The package was checked to install and start on a
+  clean Debian 13, which Wild OS is built on. Wild OS is named in the supported list, and a Debian-based system that
+  leaves `ID_LIKE` out of `/etc/os-release` is no longer treated as an unrecognised guess with a warning. Untested on
+  Wild OS itself; the hardware checklist lists what to try.
+
 ## 0.15.5
 
 - **"Restart Steam to finish setup" button.** When Steam is open and some games still need the gamescope launch
