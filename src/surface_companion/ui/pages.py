@@ -12,9 +12,9 @@ from .. import fixes as fixes_mod
 from ..fixes.base import Ctx
 from ..device import Device
 from ..pkg import community, distro as dist, installmedia, usbkit
-from .dialogs import confirm, confirm_risk, notify
+from .dialogs import ChangelogDialog, confirm, confirm_risk, notify
 from . import prefs
-from .. import handson as hands, updates
+from .. import changelog, handson as hands, updates
 from ..hw import throttle
 from .widgets import (Banner, Card, ChoiceGroup, Pill, Row, SliderRow, Sparkline, Toggle, button, label, separator)
 
@@ -1619,6 +1619,15 @@ class SoftwarePage(Page):
         self.upd.add_layout(r)
         self.body.addWidget(self.upd)
 
+        new = Card("What's new")
+        new.add(label("What changed in this app, and in the linux-surface kernel.", "muted"))
+        nr = QHBoxLayout()
+        nr.addWidget(button("App changes", on_click=self.show_app_changes))
+        nr.addWidget(button("Kernel changes", on_click=self.show_kernel_changes))
+        nr.addStretch(1)
+        new.add_layout(nr)
+        self.body.addWidget(new)
+
         self.krn = Card("Kernel and rolling back")
         self.krn.add(label("If an update breaks something (a dead keyboard, no Wi-Fi, a black screen), start an older "
                            "kernel. Old kernels stay installed, and the choice sticks across later updates until you "
@@ -1857,6 +1866,16 @@ class SoftwarePage(Page):
                              + (told[1] if told else "everything was up to date.")
                              + "".join(f"\nSkipped a software source: {w}" for w in r.get("warnings", [])))
 
+    def show_app_changes(self):
+        ChangelogDialog(self, "What changed in Surface Companion", changelog.app_text).exec()
+
+    def show_kernel_changes(self):
+        running = (self.data or {}).get("system", {}).get("kernel", "") if isinstance(getattr(self, "data", None), dict) else ""
+        ChangelogDialog(self, "What changed in the linux-surface kernel",
+                        lambda: changelog.kernel_text(changelog.kernel_history(), running),
+                        "From the linux-surface project's commit titles, grouped under the release that first shipped "
+                        "them. The project publishes no other release notes.").exec()
+
     def load_kernels(self):
         self.b.call("get_kernels", ok=self.show_kernels, err=lambda m: None)
 
@@ -1878,6 +1897,10 @@ class SoftwarePage(Page):
             self.krn_rows.addWidget(Row(e["release"], ", ".join(tags), ctl))
         if k["pinned"]:
             self.krn_rows.addWidget(button("Go back to starting the newest kernel", on_click=self.unpin_kernel))
+        boots, run = k.get("boots", ""), k.get("running", "")
+        if boots and run and boots != run:
+            self.krn_rows.insertWidget(0, Banner(f"You are running <b>{run}</b>, but <b>{boots}</b> will start next time. "
+                                                 "Restart to switch.", "warn"))
         old = k.get("removable", [])
         if old:
             self.krn_rows.addWidget(button(f"Delete {len(old)} old kernel{'s' if len(old) != 1 else ''}",

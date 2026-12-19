@@ -106,7 +106,8 @@ def state() -> dict:
     return {"kernels": [{"release": r, "running": r == run, "pinned": r == pin, "newest": r == newest,
                          "surface": "surface" in r} for r in reversed(rels)],
             "running": run, "pinned": pin, "newest": newest, "previous": older[-1] if older else "",
-            "can_pin": can_pin(), "removable": removable(rels)}
+            "can_pin": can_pin(), "removable": removable(rels),
+            "boots": pin or (newest if run and newest and _key(newest) > _key(run) and "surface" in run else run)}
 
 
 def pin(release: str, log: Log) -> str:

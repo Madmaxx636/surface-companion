@@ -67,6 +67,7 @@ if [[ -f data/surface-companion-archive.gpg ]]; then
   f data/surface-companion.sources etc/apt/sources.list.d/surface-companion.sources
 fi
 f README.md usr/share/doc/$pkg/README.md
+f CHANGELOG.md usr/share/doc/$pkg/CHANGELOG.md
 
 # Debian changelog, taken from CHANGELOG.md's newest section
 install -d -m 755 "$root/usr/share/doc/$pkg"

@@ -739,3 +739,19 @@ def test_the_graphics_chip_list_starts_closed_and_can_be_searched(root, monkeypa
     vis = [page.app_list.layout().itemAt(i).widget().isVisibleTo(page.app_list)
            for i in range(2)]
     assert vis == [False, True]
+
+
+def test_changelog_dialog_shows_the_loaded_text_or_the_error():
+    app = _app()  # noqa: F841
+    from surface_companion.ui.dialogs import ChangelogDialog
+    d = ChangelogDialog(None, "t", lambda: "hello")
+    d._show("hello")
+    assert d.view.toPlainText() == "hello"
+    d2 = ChangelogDialog(None, "t", lambda: 1 / 0)
+    import time
+    for _ in range(50):
+        app.processEvents()
+        if d2.view.toPlainText() != "Loading…":
+            break
+        time.sleep(0.05)
+    assert d2.view.toPlainText().startswith("Couldn't load this")

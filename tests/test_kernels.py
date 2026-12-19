@@ -128,3 +128,11 @@ def test_remove_stops_when_other_packages_would_go_too(root, monkeypatch):
     with pytest.raises(RuntimeError):
         kernels.remove(["7.2.15-1-surface"], lambda _: None)
     assert not any(c[:3] == ["apt-get", "-y", "purge"] for c in calls)
+
+
+def test_state_says_which_kernel_starts_next(root):
+    _boot(root, "7.3.9-1-surface", "7.3.9-2-surface")
+    put(root, "proc/sys/kernel/osrelease", "7.3.9-1-surface\n")
+    assert kernels.state()["boots"] == "7.3.9-2-surface"          # installed after the last restart
+    put(root, "proc/sys/kernel/osrelease", "7.3.9-2-surface\n")
+    assert kernels.state()["boots"] == "7.3.9-2-surface"

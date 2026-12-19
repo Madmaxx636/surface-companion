@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Change logs for the app and the kernel.** Software & Updates has a "What's new" card. "App changes" shows this
+  app's history (the full CHANGELOG is now installed with the package). "Kernel changes" shows the linux-surface kernel's
+  history: the project publishes no release notes, so it lists the repository's commit titles under the release that
+  first shipped them, without the Arch, Fedora and other-kernel-series noise, and keeps the last list for offline use.
+- The kernel card now says when the running kernel isn't the one that starts next ("Restart to switch").
+
 ## 0.15.3
 
 - README has a screenshot of every page, taken from the running app.

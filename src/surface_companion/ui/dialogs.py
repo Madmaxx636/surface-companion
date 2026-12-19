@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import re
+import threading
 import time
 
-from PyQt6.QtCore import QTimer, Qt
+from PyQt6.QtCore import QTimer, Qt, pyqtSignal
 from PyQt6.QtWidgets import (QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QProgressBar,
                              QScrollArea, QVBoxLayout)
 
@@ -87,6 +88,40 @@ class JobDialog(QDialog):
     def reject(self):          # don't let Esc close a running job
         if self.close_btn.isEnabled():
             super().reject()
+
+
+class ChangelogDialog(QDialog):
+    """Shows a history text. The text is fetched on a background thread so the window never freezes."""
+    loaded = pyqtSignal(str)
+
+    def __init__(self, parent, title: str, loader, note: str = ""):
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.setMinimumSize(640, 520)
+        lay = QVBoxLayout(self)
+        lay.addWidget(label(title, "h2"))
+        if note:
+            lay.addWidget(label(note, "muted"))
+        self.view = QPlainTextEdit()
+        self.view.setReadOnly(True)
+        self.view.setPlainText("Loading…")
+        lay.addWidget(self.view, 1)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(button("Close", on_click=self.accept))
+        lay.addLayout(row)
+        self.loaded.connect(self._show)
+
+        def work():
+            try:
+                text = loader()
+            except Exception as e:  # noqa: BLE001 - shown to the person instead of a silent blank window
+                text = f"Couldn't load this: {e}"
+            self.loaded.emit(text)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _show(self, text: str):
+        self.view.setPlainText(text)
 
 
 def confirm(parent, title: str, text: str, detail: str = "", ok_text: str = "Continue", danger=False) -> bool:
