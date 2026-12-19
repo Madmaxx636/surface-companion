@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.15.5
 
 - **"Restart Steam to finish setup" button.** When Steam is open and some games still need the gamescope launch
   option (it can only be written while Steam is closed), the Steam card shows this button. It asks first, closes Steam,
