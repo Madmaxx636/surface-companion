@@ -306,3 +306,11 @@ def test_normal_window_mode_hides_the_gamescope_session_from_steam(home):
                                          "/usr/bin/steam"]
     steamgs.configure(mode="bigpicture")
     assert "env" not in steamgs.plan(["/usr/bin/steam"], env={"XDG_CURRENT_DESKTOP": "KDE"})
+
+
+def test_the_lowest_scales_give_small_even_game_sizes():
+    for name, f in (("low", 0.42), ("ultra-performance", 0.33), ("minimum", 0.25)):
+        assert steamgs.SCALES[name] == f and name in steamgs.SCALE_LABELS
+    w, h = steamgs.render_size((2496, 1664), "minimum")
+    assert (w, h) == (624, 416)
+    assert all(v % 2 == 0 for v in steamgs.render_size((2496, 1664), "ultra-performance"))

@@ -607,6 +607,7 @@ def build(settings: Settings) -> dict[str, Action]:
         "get_updates": Action(POLKIT_READ, lambda a: updates.load()),
         "get_kernels": Action(POLKIT_READ, lambda a: kernels.state()),
         "pin_kernel": Action(POLKIT_ADMIN, lambda a, log: kernels.pin(str(a["release"]), log), job=True),
+        "remove_kernels": Action(POLKIT_ADMIN, lambda a, log: kernels.remove([str(r) for r in a["releases"]], log), job=True),
         "unpin_kernel": Action(POLKIT_ADMIN, lambda a, log: kernels.unpin(log), job=True),
         # no password: it only starts the run an administrator already switched on
         "check_updates_on_login": Action(POLKIT_READ, lambda a: start_updates({})),

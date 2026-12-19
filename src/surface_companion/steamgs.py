@@ -23,9 +23,11 @@ WRAPPER = "surface-companion-steam"
 STEAM_ID = "steam"              # the menu entry of the .deb / distribution package (Flatpak Steam is not supported)
 
 # Names and factors follow AMD's FSR 1 quality modes.
-SCALES = {"native": 1.0, "ultra": 0.77, "quality": 0.67, "balanced": 0.59, "performance": 0.5}
+SCALES = {"native": 1.0, "ultra": 0.77, "quality": 0.67, "balanced": 0.59, "performance": 0.5,
+          "low": 0.42, "ultra-performance": 0.33, "minimum": 0.25}
 SCALE_LABELS = {"native": "Native (no upscaling)", "ultra": "Ultra quality (77%)", "quality": "Quality (67%)",
-                "balanced": "Balanced (59%)", "performance": "Performance (50%)"}
+                "balanced": "Balanced (59%)", "performance": "Performance (50%)",
+                "low": "Low (42%)", "ultra-performance": "Ultra performance (33%)", "minimum": "Minimum (25%)"}
 FILTERS = {"fsr": "AMD FSR", "nis": "NVIDIA image scaling (NIS)", "linear": "Smooth (linear)",
            "nearest": "Sharp pixels (nearest)"}
 MODES = {"bigpicture": "Big Picture (recommended)", "desktop": "Normal Steam window"}

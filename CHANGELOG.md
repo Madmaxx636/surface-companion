@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Lower game resolutions for gamescope.** Three new choices for the game resolution: Low (42%), Ultra performance
+  (33%) and Minimum (25%), for weak graphics chips and the heaviest games. Auto mode still never goes below 50%.
+- **Delete old kernels.** The kernel card has a "Delete N old kernels" button (Debian and Ubuntu). It lists them first
+  and removes their image, headers and modules. The running kernel, the one chosen to start and the two newest of each
+  kind (Surface, generic) are always kept, and it refuses if removing them would take any other package along.
+
 ## 0.15.0
 
 - **Roll back to an older kernel.** Software & Updates has a new "Kernel and rolling back" card listing the installed

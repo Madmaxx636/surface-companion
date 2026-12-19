@@ -164,7 +164,7 @@ class TuningPage(Page):
                              "Looks at the graphics chip and the screen and chooses the game resolution and scaler, "
                              "the way the Steam Deck is tuned for its screen. This is upscaling only (FSR); it does "
                              "not make extra frames. Switch it off to choose yourself.", self.gs_auto))
-        self.gs_card.add(Row("Game resolution", "The size games draw at, as a share of the screen's width and height. Smaller is faster but softer. Quality (67%) suits most games; Performance (50%) is for the heaviest. Native draws at full size and does no upscaling.",
+        self.gs_card.add(Row("Game resolution", "The size games draw at, as a share of the screen's width and height. Smaller is faster but softer. Quality (67%) suits most games; Performance (50%) is for the heaviest. Low (42%), Ultra performance (33%) and Minimum (25%) are for weak graphics chips and very heavy games, and look soft and blocky. Native draws at full size and does no upscaling.",
                              self.gs_scale))
         self.gs_card.add(Row("Scaler", "How the smaller picture is stretched up. FSR (AMD) works on any chip and is the usual choice. NIS is NVIDIA's version and is a little softer. Smooth blurs the picture; Sharp pixels keeps hard edges and suits pixel-art games.", self.gs_filter))
         self.gs_card.add(Row("Sharpness", "How much edge detail FSR and NIS add back after scaling. 0 is softest, 20 is sharpest; too high looks harsh. Does nothing for the Smooth and Sharp pixels scalers.", self.gs_sharp))

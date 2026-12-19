@@ -49,6 +49,54 @@ def can_pin() -> bool:
     return bootloader.method() == "grub-dropin" and "GRUB_TOP_LEVEL" in (sysfs.read("/etc/grub.d/10_linux", "") or "")
 
 
+KEEP_PER_FLAVOUR = 2          # the newest two of each kind stay: one to run and one to go back to
+_PKG_PREFIXES = ("linux-image-", "linux-image-unsigned-", "linux-headers-", "linux-modules-", "linux-modules-extra-",
+                 "linux-tools-", "linux-buildinfo-", "linux-cloud-tools-")
+
+
+def _flavour(release: str) -> str:
+    m = re.search(r"[A-Za-z]+$", release)
+    return m.group(0) if m else ""
+
+
+def removable(rels: list[str] | None = None) -> list[str]:
+    """Installed kernels that can go: not the running one, not the chosen one, not among the newest two of their kind."""
+    rels = installed() if rels is None else rels
+    run, pin = running(), pinned()
+    keep = {run, pin}
+    for fl in {_flavour(r) for r in rels}:
+        keep.update([r for r in rels if _flavour(r) == fl][-KEEP_PER_FLAVOUR:])
+    return [r for r in rels if r not in keep]
+
+
+def _packages(release: str) -> list[str]:
+    if not sysfs.have("dpkg-query"):
+        return []
+    out = sysfs.run(["dpkg-query", "-W", "-f=${Package} ${Status}\n"], timeout=60).stdout
+    names = {ln.split()[0] for ln in out.splitlines() if ln.endswith("installed") and not ln.endswith("not-installed")}
+    return sorted(n for n in names if any(n == pre + release for pre in _PKG_PREFIXES))
+
+
+def remove(releases: list[str], log: Log) -> str:
+    """Purge old kernels (Debian and Ubuntu). Refuses anything removable() would keep, and any plan that would take
+    other packages with it."""
+    if not sysfs.have("apt-get"):
+        raise RuntimeError("Removing old kernels is only supported on Debian and Ubuntu.")
+    allowed = set(removable())
+    bad = [r for r in releases if r not in allowed]
+    if bad or not releases:
+        raise ValueError("Not removable (running, chosen, or one of the newest two): " + ", ".join(bad or ["nothing chosen"]))
+    pkgs = [p for r in releases for p in _packages(r)]
+    if not pkgs:
+        raise RuntimeError("No packages for those kernels were found.")
+    plan = sysfs.run(["apt-get", "-s", "purge", *pkgs], timeout=120).stdout
+    extra = [ln.split()[1] for ln in plan.splitlines() if ln.startswith(("Remv ", "Purg ")) and ln.split()[1] not in pkgs]
+    if extra:
+        raise RuntimeError("That would also remove " + ", ".join(extra[:6]) + "; do it by hand instead.")
+    sh(["apt-get", "-y", "purge", *pkgs], log, 900)
+    return f"Removed {len(releases)} old kernel{'s' if len(releases) != 1 else ''}."
+
+
 def state() -> dict:
     """What the Software page shows: the kernels, which one runs, which one is pinned, and what to go back to."""
     rels, run, pin = installed(), running(), pinned()
@@ -58,7 +106,7 @@ def state() -> dict:
     return {"kernels": [{"release": r, "running": r == run, "pinned": r == pin, "newest": r == newest,
                          "surface": "surface" in r} for r in reversed(rels)],
             "running": run, "pinned": pin, "newest": newest, "previous": older[-1] if older else "",
-            "can_pin": can_pin()}
+            "can_pin": can_pin(), "removable": removable(rels)}
 
 
 def pin(release: str, log: Log) -> str:

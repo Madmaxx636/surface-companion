@@ -1851,6 +1851,10 @@ class SoftwarePage(Page):
             self.krn_rows.addWidget(Row(e["release"], ", ".join(tags), ctl))
         if k["pinned"]:
             self.krn_rows.addWidget(button("Go back to starting the newest kernel", on_click=self.unpin_kernel))
+        old = k.get("removable", [])
+        if old:
+            self.krn_rows.addWidget(button(f"Delete {len(old)} old kernel{'s' if len(old) != 1 else ''}",
+                                           on_click=lambda: self.remove_kernels(old)))
         self.krn_note.setText("" if k["can_pin"] else
                               "This system can't change the starting kernel from here. Hold Shift while it starts, "
                               "open Advanced options and pick the older kernel.")
@@ -1860,6 +1864,14 @@ class SoftwarePage(Page):
                    "Updates will still install newer kernels, but they won't start until you go back to the newest.",
                    "Restart afterwards to use it. You will be asked for your password.", "Use this kernel"):
             self.win.run_job("Choosing the kernel", "pin_kernel", {"release": release},
+                             lambda ok, m: self.load_kernels())
+
+    def remove_kernels(self, old: list[str]):
+        if confirm(self, f"Delete {len(old)} old kernel{'s' if len(old) != 1 else ''}?",
+                   "These are removed from the disk:\n" + "\n".join(old),
+                   "The running kernel, the one chosen to start and the two newest of each kind are kept. "
+                   "You will be asked for your password.", "Delete", danger=True):
+            self.win.run_job("Deleting old kernels", "remove_kernels", {"releases": old},
                              lambda ok, m: self.load_kernels())
 
     def unpin_kernel(self):
