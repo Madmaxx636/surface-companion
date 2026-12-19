@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.15.0
 
 - **Roll back to an older kernel.** Software & Updates has a new "Kernel and rolling back" card listing the installed
   kernels. "Start this one" makes GRUB start that kernel from now on (Debian and Ubuntu with GRUB); later updates still
