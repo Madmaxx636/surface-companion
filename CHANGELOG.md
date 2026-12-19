@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.15.6
 
 - **Wild OS (and other Debian bases) are recognised properly.** The package was checked to install and start on a
   clean Debian 13, which Wild OS is built on. Wild OS is named in the supported list, and a Debian-based system that
