@@ -1381,6 +1381,7 @@ class TestPage(Page):
         self.checks_card = Card("Health check")
         self.rows = QVBoxLayout()
         self.checks_card.add_layout(self.rows)
+        self.checks_card.hide()                      # nothing to list until a health check has run
         self.body.addWidget(self.checks_card)
         self.row_widgets: dict[str, Row] = {}
 
@@ -1482,6 +1483,7 @@ class TestPage(Page):
             if w:
                 w.deleteLater()
         self.row_widgets = {}
+        self.checks_card.show()
         self.summary_text.setText("Running...")
         for cid, title in self.systemtest.TITLES.items():
             row = Row(title, "", Pill("…", "muted"))
@@ -1880,6 +1882,7 @@ class SoftwarePage(Page):
         if old:
             self.krn_rows.addWidget(button(f"Delete {len(old)} old kernel{'s' if len(old) != 1 else ''}",
                                            on_click=lambda: self.remove_kernels(old)))
+        self.krn_note.setVisible(not k["can_pin"])
         self.krn_note.setText("" if k["can_pin"] else
                               "This system can't change the starting kernel from here. Hold Shift while it starts, "
                               "open Advanced options and pick the older kernel.")

@@ -7,11 +7,23 @@ One app to control, fix and keep up to date a Microsoft Surface running Linux. I
 [linux-surface](https://github.com/linux-surface/linux-surface) project and works on any desktop
 (GNOME, KDE, XFCE, Cinnamon, ...): the window draws itself the same everywhere and follows your light/dark setting.
 
-![Overview in Advanced view, with live temperatures and clock speeds](docs/screenshots/overview-advanced.png)
+![Home in Advanced view, with live temperatures and clock speeds](docs/screenshots/home-advanced.png)
 
 | | |
 |---|---|
-| ![First-run scan results](docs/screenshots/setup-results.png) | ![Fixes for your model](docs/screenshots/fixes.png) |
+| ![First-run scan results](docs/screenshots/setup-results.png) | ![Fixes for your model](docs/screenshots/fixes-list.png) |
+
+## Screenshots
+
+Taken on a Surface Laptop 3 with Ubuntu 26.04 (KDE). Simple view hides the advanced controls; these show Advanced view.
+
+| | |
+|---|---|
+| ![Home, Simple view](docs/screenshots/home-simple.png)<br>Home, Simple view | ![Performance and thermals](docs/screenshots/performance.png)<br>Performance and thermals |
+| ![Cores and graphics, with Steam upscaling](docs/screenshots/cores-graphics.png)<br>Cores and graphics, Steam upscaling | ![Software and updates, kernel rollback](docs/screenshots/software.png)<br>Software, updates and kernel rollback |
+| ![Power and sleep](docs/screenshots/power-sleep.png)<br>Power and sleep | ![Display and keyboard](docs/screenshots/display.png)<br>Display and keyboard |
+| ![Touch and pen](docs/screenshots/touch-pen.png)<br>Touch and pen | ![Cameras](docs/screenshots/cameras.png)<br>Cameras |
+| ![System test](docs/screenshots/system-test.png)<br>System test | |
 
 ## What it does
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- README has a screenshot of every page, taken from the running app.
+- Small layout tidy-ups: the stutter recorder and kernel cards no longer leave an empty gap, and the System test page
+  shows no empty "Health check" card until a check has run.
+
 ## 0.15.2
 
 - **The graphics-chip-per-app list is folded away.** It starts closed with a one-line summary ("4 on NVIDIA, 8 on

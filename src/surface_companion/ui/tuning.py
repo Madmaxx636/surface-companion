@@ -54,6 +54,7 @@ class TuningPage(Page):
         line.addStretch(1)
         rec.add_layout(line)
         self.report = label("")
+        self.report.hide()
         rec.add(self.report)
         self.body.addWidget(rec)
         self.apps_card = Card("Graphics chip for each app")
@@ -289,6 +290,7 @@ class TuningPage(Page):
         if self.samples is None:
             self.samples = []
             self.report.setText("Recording…")
+            self.report.show()
             self.rec_button.setText("Stop")
             self.rec_timer.start()
             return
@@ -305,6 +307,7 @@ class TuningPage(Page):
         except OSError:
             pass
         self.report.setText(text)
+        self.report.show()
 
     def _sample(self):
         def got(r):
