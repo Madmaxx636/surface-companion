@@ -1,0 +1,44 @@
+---
+File: DEP-11
+Version: '1.0'
+Origin: surface-companion
+---
+Type: desktop-application
+Package: surface-companion
+ID: io.github.madmaxx636.surface_companion
+ProjectLicense: MIT
+Name:
+  C: Surface Companion
+Summary:
+  C: Set up and control Microsoft Surface hardware on Linux
+Description:
+  C: >-
+    <p>One place to set up a Surface running Linux and to control its hardware.</p>
+    
+    <ul>
+      <li>Installs the linux-surface kernel, touch and pen support for your model</li>
+      <li>Applies the known fixes for your model, each of which can be undone</li>
+      <li>Performance, sleep, battery, cameras and Surface Book detaching</li>
+    </ul>
+    
+    <p>Unofficial: not made or endorsed by Microsoft.</p>
+Developer:
+  id: io.github.madmaxx636
+  name:
+    C: Surface Companion contributors
+Categories:
+- Settings
+- System
+Url:
+  homepage: https://github.com/Madmaxx636/surface-companion
+  bugtracker: https://github.com/Madmaxx636/surface-companion/issues
+Icon:
+  cached:
+  - name: surface-companion.png
+    width: 64
+    height: 64
+Launchable:
+  desktop-id:
+  - surface-companion.desktop
+ContentRating:
+  oars-1.1: {}

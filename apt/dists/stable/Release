@@ -1,0 +1,39 @@
+Architectures: all amd64
+Codename: stable
+Components: main
+Date: Sat, 19 Dec 2026 19:03:56 +0000
+Label: Surface Companion
+Origin: surface-companion
+Suite: stable
+MD5Sum:
+ 61e69504f8ebb16c5a5fe567e99ce15c             1244 main/binary-all/Packages
+ a5f9718e321db8a79e372ab59147f642              822 main/binary-all/Packages.gz
+ 61e69504f8ebb16c5a5fe567e99ce15c             1244 main/binary-amd64/Packages
+ a5f9718e321db8a79e372ab59147f642              822 main/binary-amd64/Packages.gz
+ 006d8544d80e8e85f8fd96caf67dcb05             1130 main/dep11/Components-amd64.yml
+ f63c55c930f42af2d458cb4038bdb038              590 main/dep11/Components-amd64.yml.gz
+ 29c6721373ffda78f3b547e7da21c84a             2409 main/dep11/icons-64x64.tar.gz
+SHA1:
+ 5061ee44ef1e04f3644d3a3ec3b4275d61c0b6f6             1244 main/binary-all/Packages
+ 9c7cd8bf344661508a9e4b6dcd729731db04fdd5              822 main/binary-all/Packages.gz
+ 5061ee44ef1e04f3644d3a3ec3b4275d61c0b6f6             1244 main/binary-amd64/Packages
+ 9c7cd8bf344661508a9e4b6dcd729731db04fdd5              822 main/binary-amd64/Packages.gz
+ b0736cd14d4f18a018ecdded75049dfbd55ddcca             1130 main/dep11/Components-amd64.yml
+ 830f69a794f1aeac30aac5e22c1ae8d7ed643090              590 main/dep11/Components-amd64.yml.gz
+ 764248efbe2e89303160fe946c010ba60ab4460e             2409 main/dep11/icons-64x64.tar.gz
+SHA256:
+ f39c51c8ee724bab08650032fd2b3da2521c4024befb03476129852f5ab2545b             1244 main/binary-all/Packages
+ 1c776962f9c06031b15948fa662fec54cf675cb600b71431e18b79d4f012c173              822 main/binary-all/Packages.gz
+ f39c51c8ee724bab08650032fd2b3da2521c4024befb03476129852f5ab2545b             1244 main/binary-amd64/Packages
+ 1c776962f9c06031b15948fa662fec54cf675cb600b71431e18b79d4f012c173              822 main/binary-amd64/Packages.gz
+ 33d503695f5529344df15a1de801eb80b06d386b3724f2ed38323fcd4e944f4f             1130 main/dep11/Components-amd64.yml
+ 7a99757ab957a9283cbb26b7ce82b9c7a405d8e07d7542c6762e3f884ed8a5ee              590 main/dep11/Components-amd64.yml.gz
+ 7a29d6a34710758524a91aced1f079d509afe52ad40b8ef0369c1bd41993ff1a             2409 main/dep11/icons-64x64.tar.gz
+SHA512:
+ 924bd0425ea9cbf06bd9df52bf7f0b01eb6b62d890253defe76fdd59c4626736c864781e1a912ce433eaa7b78dba9bf3100ba2760aff0e29af61b4e6585046db             1244 main/binary-all/Packages
+ a5aef0fcf23b44ad992dc4e3adafed4be1bd77682a9b837c02215787885667ec2314c0d65ea06851706b24bc9d9802c651f9436c9979cf3b4a55c1898546e496              822 main/binary-all/Packages.gz
+ 924bd0425ea9cbf06bd9df52bf7f0b01eb6b62d890253defe76fdd59c4626736c864781e1a912ce433eaa7b78dba9bf3100ba2760aff0e29af61b4e6585046db             1244 main/binary-amd64/Packages
+ a5aef0fcf23b44ad992dc4e3adafed4be1bd77682a9b837c02215787885667ec2314c0d65ea06851706b24bc9d9802c651f9436c9979cf3b4a55c1898546e496              822 main/binary-amd64/Packages.gz
+ 8314b8fe775ef12881ea31909a02fdf50da312df0486a8fa64707839dc40c859d9cf699a0154ff8452628ff2caef0e1858554e4373eb4a50002559ed391f1062             1130 main/dep11/Components-amd64.yml
+ 3fa214cb351aa026771a10962163a540e45f7752f8f6a2f93a033ba6a791232a5a01adb1ca17f2bb4febc0f4dd9b3fdb1795f3e498dc1d7970dcc1b827326539              590 main/dep11/Components-amd64.yml.gz
+ b2b3460b1b61bbd2f6da8630bbde4d23d0fdc95ba00274ce1dc837a1b80a3209b89931822de97834f6e0e1bf47dcc4350bd476ef84b75d36d74d849d7a4e4b23             2409 main/dep11/icons-64x64.tar.gz
