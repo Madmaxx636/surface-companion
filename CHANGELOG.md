@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.15.2
 
 - **The graphics-chip-per-app list is folded away.** It starts closed with a one-line summary ("4 on NVIDIA, 8 on
   Intel"); opening it shows a search box and a short scrolling window instead of a page-long list.
