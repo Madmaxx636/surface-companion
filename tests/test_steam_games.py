@@ -253,3 +253,71 @@ def test_the_failure_note_lists_what_was_moved(fake_gamescope, monkeypatch):
     run_game(fake_gamescope.game, monkeypatch)
     text = steamgs.failure_file().read_text()
     assert "VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/nvidia_icd.json" in text
+
+
+def test_changed_settings_apply_to_the_next_game_without_touching_steam(root, monkeypatch):
+    """The launch option stays the same; the wrapper reads the settings each time a game starts."""
+    from surface_companion import steamgs
+    monkeypatch.setattr(steamgs, "gamescope_path", lambda: "/usr/bin/gamescope")
+    monkeypatch.setattr(steamgs, "native_size", lambda: (2496, 1664))
+    monkeypatch.setattr(steamgs, "display_gpu", lambda: "")
+    monkeypatch.delenv("GAMESCOPE_WAYLAND_DISPLAY", raising=False)
+    steamgs.configure(enabled=True, auto=False, scale="quality", filter="fsr", fps_limit=0)
+    a = steamgs.plan_game(["game"], {})
+    steamgs.configure(scale="minimum", fps_limit=30)
+    b = steamgs.plan_game(["game"], {})
+    assert a != b and "624" in b and "30" in b
+    steamgs.configure(enabled=False)
+    assert steamgs.plan_game(["game"], {}) == ["game"]          # switching off needs no restart either
+
+
+# ------------------------------------------------------------------ restarting Steam to finish setup
+
+def _steam_home(steam, monkeypatch, running):
+    """The standard test Steam folder, with a fake process list: Steam running or not, a game running or not."""
+    from types import SimpleNamespace
+    import subprocess
+    state = {"steam": running, "reaper": False, "calls": []}
+    monkeypatch.setattr(steamgames, "steam_running", lambda: state["steam"])
+
+    def run(argv, **kw):
+        state["calls"].append(argv)
+        if argv[:2] == ["pgrep", "-x"]:
+            return SimpleNamespace(returncode=0 if state[argv[2]] else 1, stdout="", stderr="")
+        if argv[:2] == ["steam", "-shutdown"]:
+            state["steam"] = False
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+    monkeypatch.setattr(sysfs, "run", run)
+    started = []
+    monkeypatch.setattr(subprocess, "Popen", lambda argv, **kw: started.append(argv))
+    return state, started, steam / CONFIG.lstrip("/")
+
+
+def test_pending_sees_games_that_still_need_the_option_even_while_steam_runs(steam, monkeypatch):
+    state, started, cfg = _steam_home(steam, monkeypatch, running=True)
+    before = cfg.read_text()
+    assert steamgames.pending(True) is True
+    assert cfg.read_text() == before                                  # looking changes nothing
+
+
+def test_restart_closes_steam_sets_games_up_and_starts_it_again(steam, monkeypatch):
+    state, started, cfg = _steam_home(steam, monkeypatch, running=True)
+    msg = steamgames.restart_steam(True, sleep=lambda s: None)
+    assert ["steam", "-shutdown"] in state["calls"] and started == [["steam"]]
+    assert steamgames.OPTION in cfg.read_text() and "Steam is starting again" in msg
+    assert steamgames.pending(True) is False
+
+
+def test_restart_refuses_while_a_game_is_running(steam, monkeypatch):
+    state, started, cfg = _steam_home(steam, monkeypatch, running=True)
+    state["reaper"] = True
+    msg = steamgames.restart_steam(True, sleep=lambda s: None)
+    assert "game is running" in msg and ["steam", "-shutdown"] not in state["calls"] and started == []
+
+
+def test_restart_gives_up_politely_when_steam_will_not_close(steam, monkeypatch):
+    state, started, cfg = _steam_home(steam, monkeypatch, running=True)
+    orig = sysfs.run
+    monkeypatch.setattr(sysfs, "run", lambda argv, **kw: orig(["true"], **kw) if argv[:2] == ["steam", "-shutdown"] else orig(argv, **kw))
+    msg = steamgames.restart_steam(True, wait=2, sleep=lambda s: None)
+    assert "didn't close" in msg and started == [] and steamgames.OPTION not in cfg.read_text()

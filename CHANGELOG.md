@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **"Restart Steam to finish setup" button.** When Steam is open and some games still need the gamescope launch
+  option (it can only be written while Steam is closed), the Steam card shows this button. It asks first, closes Steam,
+  sets the games up and opens Steam again. It refuses while a game is running, and says so if Steam won't close.
+- The Steam card no longer tells you to restart Steam after changing a setting: changes (and switching it off) already
+  apply to the next game you start. Only the one-time setup of each game waits for Steam to be closed.
+
 ## 0.15.4
 
 - **Change logs for the app and the kernel.** Software & Updates has a "What's new" card. "App changes" shows this

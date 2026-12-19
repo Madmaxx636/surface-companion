@@ -5,16 +5,20 @@ import os
 import time
 from pathlib import Path
 
-from PyQt6.QtCore import QTimer
+import threading
+
+from PyQt6.QtCore import QTimer, pyqtSignal
 from PyQt6.QtWidgets import (QCheckBox, QComboBox, QFrame, QHBoxLayout, QLineEdit, QScrollArea, QSpinBox, QVBoxLayout,
                              QWidget)
 
-from .. import gpuapps, recorder, steamgs
+from .. import gpuapps, recorder, steamgames, steamgs
 from .pages import Page
+from .dialogs import confirm
 from .widgets import Card, Collapsible, Row, Toggle, button, label
 
 
 class TuningPage(Page):
+    steam_restarted = pyqtSignal(str)
     key, title = "tuning", "Cores & graphics"
     subtitle = "Which graphics chip apps use, which processor cores run, and what is happening right now."
 
@@ -124,6 +128,8 @@ class TuningPage(Page):
             return
         if steamgs.installed() != getattr(self, "_gs_seen", None):       # gamescope was just installed (or removed)
             self._fill_steam()
+        elif self.gs_card.isVisible() and self.gs_restart.isEnabled():
+            self.gs_restart.setVisible(self._restart_needed())              # Steam was opened or closed meanwhile
         self.b.call("get_tuning", ok=self.show_reading, err=lambda m: None)
 
     def _set(self, mhz: int):
@@ -142,9 +148,10 @@ class TuningPage(Page):
         self.gs_card.add(label(
             "Each game: Steam itself stays a normal window. Every installed game gets the launch option "
             "\"surface-companion-game %command%\", so it opens inside gamescope when you press Play. Games whose "
-            "launch options you wrote yourself are not touched; clear the option on one game to leave it out. Steam "
-            "only reads this when it starts, so close Steam and open it again (a game installed while Steam is open "
-            "is set up once Steam is closed).", "muted"))
+            "launch options you wrote yourself are not touched; clear the option on one game to leave it out. Changes "
+            "you make below, including switching this off, apply to the next game you start; Steam does not need "
+            "restarting. Only the one-time setup of the launch options waits for Steam to be closed (a game installed "
+            "while Steam is open is set up the next time Steam is closed).", "muted"))
         self.gs_card.add(label(
             "The screen never changes mode: a game that asks for a lower resolution only changes the size gamescope "
             "draws at, so the panel is not asked to scale anything.", "muted"))
@@ -174,6 +181,10 @@ class TuningPage(Page):
         self.gs_overlay.clicked.connect(lambda: self._steam_set(overlay=self.gs_overlay.isChecked()))
         self.gs_card.add(self.gs_status)
         self.gs_card.add(self.gs_install)
+        self.gs_restart = button("Restart Steam to finish setup", "primary", self._restart_steam)
+        self.gs_restart.hide()
+        self.steam_restarted.connect(self._steam_restarted)
+        self.gs_card.add(self.gs_restart)
         self.gs_card.add(Row("Run Steam in gamescope", "Turns the whole thing on or off. When on, Steam's menu entry starts Steam inside gamescope, and every game started from Steam gets the settings below. Off puts the menu entry back.",
                              self.gs_on))
         self.gs_card.add(Row("Pick the best settings for this computer",
@@ -203,6 +214,35 @@ class TuningPage(Page):
         box.activated.connect(lambda i, k=key, b=box: self._steam_set(**{k: b.itemData(i)}))
         return box
 
+    def _restart_needed(self) -> bool:
+        cfg = steamgs.settings()
+        return bool(cfg["scope"] == "games" and steamgames.steam_running() and steamgames.pending(cfg["enabled"]))
+
+    def _restart_steam(self):
+        if steamgames.game_running():
+            self.win.toast("A game is running. Quit it first; closing Steam would stop it.")
+            return
+        if not confirm(self, "Restart Steam?", "Steam closes and opens again so the games can be set up for gamescope.",
+                       "Downloads and updates in Steam pause while it is closed. Nothing else is changed.", "Restart Steam"):
+            return
+        self.gs_restart.setEnabled(False)
+        self.gs_restart.setText("Restarting Steam…")
+        enabled = steamgs.settings()["enabled"]
+
+        def work():
+            try:
+                msg = steamgames.restart_steam(enabled)
+            except Exception as e:  # noqa: BLE001 - shown as a message, never a crash
+                msg = f"Couldn't restart Steam: {e}"
+            self.steam_restarted.emit(msg)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _steam_restarted(self, msg: str):
+        self.gs_restart.setEnabled(True)
+        self.gs_restart.setText("Restart Steam to finish setup")
+        self.win.toast(msg)
+        self._fill_steam()
+
     def _steam_set(self, **changes):
         try:
             steamgs.configure(**changes)
@@ -221,6 +261,7 @@ class TuningPage(Page):
         self.gs_status.setText("" if have else "gamescope wasn't found (looked on the PATH, in /usr/games, "
                                "/usr/local/bin and ~/.local/bin). Install it, and this page notices by itself.")
         self._gs_seen = have
+        self.gs_restart.setVisible(have and self._restart_needed())
         self.gs_on.set_silently(cfg["enabled"])
         self.gs_auto.set_silently(cfg["auto"])
         for w in (self.gs_scale, self.gs_filter, self.gs_sharp):

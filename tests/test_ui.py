@@ -755,3 +755,44 @@ def test_changelog_dialog_shows_the_loaded_text_or_the_error():
             break
         time.sleep(0.05)
     assert d2.view.toPlainText().startswith("Couldn't load this")
+
+
+def test_restart_steam_button_shows_only_while_setup_is_waiting_on_a_running_steam(root, monkeypatch):
+    import types
+    app = _app()  # noqa: F841
+    from conftest import put
+    from surface_companion import steamgames, steamgs, sysfs
+    from surface_companion.ui import tuning
+    monkeypatch.setenv("HOME", "/home/me")
+    monkeypatch.setattr(steamgs, "gamescope_path", lambda: "/usr/bin/gamescope")
+    monkeypatch.setattr(sysfs, "have", lambda c: False)
+    put(root, "/usr/share/applications/steam.desktop", "[Desktop Entry]\nExec=steam\n")
+    live = {"running": True, "pending": True}
+    monkeypatch.setattr(steamgames, "steam_running", lambda: live["running"])
+    monkeypatch.setattr(steamgames, "pending", lambda enabled: live["pending"])
+    asked, started = [], []
+    monkeypatch.setattr(tuning, "confirm", lambda *a, **k: asked.append(a) or True)
+    monkeypatch.setattr(steamgames, "restart_steam", lambda enabled, *a, **k: started.append(enabled) or "Steam is starting again.")
+    monkeypatch.setattr(steamgames, "game_running", lambda: False)
+    toasts = []
+    win = types.SimpleNamespace(backend=types.SimpleNamespace(call=lambda *a, **k: None), toast=toasts.append,
+                                goto=lambda k: None, register=lambda *a, **k: None, state={})
+    page = tuning.TuningPage(win)
+    steamgs.configure(enabled=True, scope="games")
+    page.show()
+    page._fill_steam()
+    assert page.gs_restart.isVisibleTo(page)
+    live["pending"] = False
+    page._fill_steam()
+    assert not page.gs_restart.isVisibleTo(page)
+    live["pending"] = True
+    page._fill_steam()
+    page._restart_steam()
+    import time
+    for _ in range(50):
+        app.processEvents()
+        if toasts:
+            break
+        time.sleep(0.05)
+    assert asked and started == [True] and toasts[-1] == "Steam is starting again."
+    page.hide()

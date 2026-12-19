@@ -11,6 +11,7 @@ running; the app does it when Steam is closed (and the launcher right before it 
 from __future__ import annotations
 
 import json
+import time
 import os
 import re
 from pathlib import Path
@@ -106,12 +107,13 @@ def _apps_block(tree: vdf.Node, create: bool) -> vdf.Node | None:
     return node
 
 
-def sync(enabled: bool) -> str:
-    """Make the launch options match. Returns a short sentence about what happened ("" when nothing was needed)."""
+def sync(enabled: bool, dry_run: bool = False) -> str:
+    """Make the launch options match. Returns a short sentence about what happened ("" when nothing was needed).
+    With dry_run nothing is written and Steam may be running; the sentence says how many games would change."""
     configs = _configs()
     if not configs:
         return ""
-    if steam_running():
+    if steam_running() and not dry_run:
         return "Steam is running; the games are set up as soon as it is closed."
     state = _state()
     games = installed_games() if enabled else {}
@@ -148,7 +150,7 @@ def sync(enabled: bool) -> str:
                     vdf.remove(block, "LaunchOptions")
                     changed += 1
         new = vdf.dump(tree)
-        if new != text:
+        if new != text and not dry_run:
             backup = path.with_name(path.name + BACKUP)
             if not backup.exists():
                 backup.write_text(text, encoding="utf-8")
@@ -156,7 +158,39 @@ def sync(enabled: bool) -> str:
             tmp.write_text(new, encoding="utf-8")
             os.chmod(tmp, path.stat().st_mode & 0o777)
             os.replace(tmp, path)
+    if dry_run:
+        return f"{changed} game{'s' if changed != 1 else ''} would change." if changed else ""
     if not enabled:
         state["managed"] = []
     _save_state(state)
     return f"{changed} game{'s' if changed != 1 else ''} changed." if changed else ""
+
+
+def pending(enabled: bool) -> bool:
+    """True when some game's launch option still has to be written (or removed), which needs Steam closed."""
+    return bool(sync(enabled, dry_run=True))
+
+
+def game_running() -> bool:
+    """Steam starts every game through a helper called reaper; closing Steam would stop the game."""
+    return sysfs.run(["pgrep", "-x", "reaper"]).returncode == 0
+
+
+def restart_steam(enabled: bool, log=lambda _: None, wait: float = 45.0, sleep=time.sleep) -> str:
+    """Close Steam, set the games up, and open Steam again. Refuses while a game is running."""
+    if game_running():
+        return "A game is running. Quit it first; closing Steam would stop it."
+    if steam_running():
+        log("closing Steam")
+        sysfs.run(["steam", "-shutdown"], timeout=20)
+        waited = 0.0
+        while steam_running() and waited < wait:
+            sleep(1)
+            waited += 1
+        if steam_running():
+            return "Steam didn't close. Close it yourself, and the games are set up when it has."
+    note = sync(enabled)
+    log(note or "nothing to change")
+    import subprocess
+    subprocess.Popen(["steam"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)  # noqa: S603,S607
+    return (note + " " if note else "") + "Steam is starting again."
