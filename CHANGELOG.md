@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.15.1
 
 - **Lower game resolutions for gamescope.** Three new choices for the game resolution: Low (42%), Ultra performance
   (33%) and Minimum (25%), for weak graphics chips and the heaviest games. Auto mode still never goes below 50%.
