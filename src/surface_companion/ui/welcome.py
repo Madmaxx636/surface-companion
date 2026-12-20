@@ -4,8 +4,8 @@ from __future__ import annotations
 import json
 
 from PyQt6.QtCore import QPoint, QTimer, Qt
-from PyQt6.QtWidgets import (QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QProgressBar, QScrollArea,
-                             QStackedWidget, QVBoxLayout, QWidget)
+from PyQt6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QProgressBar, QScrollArea,
+                             QStackedWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from . import prefs, theme
 from .dialogs import ask_step, confirm, notify
@@ -96,6 +96,11 @@ def summarize(data: dict) -> dict:
 # What every supported Surface gets; a component a model or distribution can't use is skipped by the planner.
 # Optional fixes the wizard offers, unticked. Both CPU-limit fixes make the machine hotter, so nobody gets them by accident.
 OPT_IN_SETUP = ("pl4-current-limit", "pl4-current-limit-module")
+# Everyday comforts the setup offers, unticked unless a question answered yes: sleep and wake, swap, hibernation.
+COMFORT_SETUP = ("zram-swap", "hibernate-swap", "gpe-lid-wake", "kbd-wake-sam", "kbd-wake-usb", "sam-nowake", "no-wake",
+                 "dualboot-clock")
+SOFTWARE_GROUP = "Surface software"
+GROUP_ORDER = (SOFTWARE_GROUP, "Sleep", "Power", "Memory", "Performance", "Boot", "Graphics")
 BASE_COMPONENTS = ("kernel", "iptsd", "libwacom", "secureboot", "control", "thermald", "dtx")
 
 
@@ -132,13 +137,88 @@ def setup_items(summary: dict) -> list[dict]:
                       "action": "apply_updates", "args": {"pkgs": [u["name"] for u in s["updates"]]}})
     for f in s["recommended_fixes"]:
         if f["scope"] == "system" and f["applicable"]:
-            items.append({"id": "fix-" + f["id"], "title": f["title"], "why": f["summary"],
+            items.append({"id": "fix-" + f["id"], "title": f["title"], "why": f["summary"], "group": f.get("category"),
+                          "reboot": f.get("reboot", False), "note": f.get("note", ""),
                           "action": "apply_fix", "args": {"id": f["id"]}})
     for f in s["optional_fixes"]:                    # opt-in: offered, never ticked for you, always asked about
-        if f["id"] in OPT_IN_SETUP and f["scope"] == "system" and f["applicable"]:
+        if f["id"] in OPT_IN_SETUP + COMFORT_SETUP and f["scope"] == "system" and f["applicable"]:
             items.append({"id": "fix-" + f["id"], "title": f["title"], "why": f["summary"], "optional": True,
-                          "action": "apply_fix", "args": {"id": f["id"]}})
+                          "group": f.get("category"), "reboot": f.get("reboot", False), "note": f.get("note", ""),
+                          "heat": f["id"] in OPT_IN_SETUP, "action": "apply_fix", "args": {"id": f["id"]}})
+    for it in items:
+        it.setdefault("group", SOFTWARE_GROUP)
     return items
+
+
+# What the questions page asks. "yes" turns those fixes on, "no" turns those off (usually their opposite). A question
+# is only shown when one of its fixes is on offer for this model.
+QUESTIONS = (
+    {"id": "keys", "text": "Should pressing a key wake it from sleep?", "yes": ("kbd-wake-sam", "kbd-wake-usb"),
+     "no": ("sam-nowake",),
+     "help": "On a Surface Laptop, waking from the keyboard also lets battery and charger updates wake it every few "
+             "minutes. Answer No to stop those instead (the lid and power button still wake it)."},
+    {"id": "lid", "text": "Should opening the lid wake it?", "yes": ("gpe-lid-wake",), "no": (),
+     "help": "Needs the surface_gpe driver, which the Surface kernel includes."},
+    {"id": "bag", "text": "Does it wake up by itself when it is in a bag?", "yes": ("no-wake",), "no": (),
+     "help": "Yes stops the lid and USB from waking it; the power button still does."},
+    {"id": "hibernate", "text": "Do you want Hibernate (save everything to disk and power off)?",
+     "yes": ("hibernate-swap",), "no": (),
+     "help": "Makes a swap file as big as your memory. It won't work while Secure Boot has the kernel locked down."},
+    {"id": "zram", "text": "Use compressed memory (zram) so it stays quick when memory runs low?", "yes": ("zram-swap",),
+     "no": (), "help": "Recommended, and most useful with 8 GB of memory or less. Needs no restart."},
+    {"id": "windows", "text": "Do you also start Windows on this computer?", "yes": ("dualboot-clock",), "no": (),
+     "help": "Stops the clock being wrong after switching between Linux and Windows."},
+    {"id": "speed", "text": "Do you want the most speed, even if it runs hotter and the fan gets louder?",
+     "yes": ("pl4-current-limit", "pl4-current-limit-module"), "no": (),
+     "help": "Raises the CPU's current limit so it holds its clock speed under load. It is what lifts a Surface Book 2 "
+             "from 1.6 GHz."},
+)
+ANSWERS = ("No preference", "Yes", "No")
+
+
+def questions_for(items: list[dict]) -> list[dict]:
+    """The questions that matter on this machine: those with at least one fix in the offer."""
+    have = {it["id"] for it in items}
+    out = []
+    for q in QUESTIONS:
+        ids = [f for f in q["yes"] + q["no"] if "fix-" + f in have]
+        if ids:
+            default = "Yes" if any(("fix-" + f in have) and not _item(items, "fix-" + f).get("optional") for f in q["yes"]) \
+                else "No preference"
+            out.append({**q, "default": default})
+    return out
+
+
+def _item(items: list[dict], item_id: str) -> dict:
+    return next(it for it in items if it["id"] == item_id)
+
+
+def ticks(items: list[dict], answers: dict[str, str]) -> dict[str, bool]:
+    """Which items start ticked. Recommended ones are on, optional ones off, and the answers change that."""
+    on = {it["id"]: not it.get("optional") for it in items}
+    for q in QUESTIONS:
+        a = answers.get(q["id"], "No preference")
+        if a == "No preference":
+            continue
+        for f in q["yes"]:
+            if "fix-" + f in on:
+                on["fix-" + f] = a == "Yes"
+        for f in q["no"]:
+            if "fix-" + f in on:
+                on["fix-" + f] = a == "No"
+    return on
+
+
+class Pick:
+    """One row of the customize list, answering isChecked() like a checkbox."""
+    def __init__(self, node: QTreeWidgetItem):
+        self.node = node
+
+    def isChecked(self) -> bool:
+        return self.node.checkState(0) == Qt.CheckState.Checked
+
+    def setChecked(self, on: bool):
+        self.node.setCheckState(0, Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
 
 
 class WelcomeWizard(QDialog):
@@ -150,6 +230,7 @@ class WelcomeWizard(QDialog):
         self.items: list[dict] = []
         self.checks: list[tuple[QCheckBox, dict]] = []
         self.want_tour = False
+        self.questions: list[dict] = []
         self.setWindowTitle("Welcome to Surface Companion")
         self.setMinimumSize(740, 600)
         self.setModal(True)
@@ -162,7 +243,7 @@ class WelcomeWizard(QDialog):
         outer.addWidget(self.stack, 1)
         self.nav = QHBoxLayout()
         self.skip_btn = button("Skip setup", "link", self._skip)
-        self.back_btn = button("Back", on_click=lambda: self._go(self.stack.currentIndex() - 1))
+        self.back_btn = button("Back", on_click=lambda: self._back())
         self.next_btn = button("Next", "primary", self._next)
         self.nav.addWidget(self.skip_btn)
         self.nav.addStretch(1)
@@ -172,6 +253,7 @@ class WelcomeWizard(QDialog):
         self._build_welcome()
         self._build_scan()
         self._build_results()
+        self._build_questions()
         self._build_setup()
         self._build_done()
         self._go(0)
@@ -208,6 +290,7 @@ class WelcomeWizard(QDialog):
         for t in ("Scan your device and see exactly what you have",
                   "See which linux-surface kernel is available for it",
                   "Find the fixes that apply to your model",
+                  "Ask a few questions (wake from the keyboard or lid, hibernation, swap) and tick what you want",
                   "Take a short tour of the app"):
             c.add(label("•  " + t))
         c.add(label("Nothing is changed during the scan. You choose what to set up afterwards.", "muted"))
@@ -232,9 +315,41 @@ class WelcomeWizard(QDialog):
     def _build_results(self):
         self.results_body = self._scroll_page("Here's what we found")
 
+    def _build_questions(self):
+        self.questions_body = self._scroll_page("A few questions", "Your answers choose what is ticked on the next page. "
+                                                "Nothing is changed yet, and you can tick or untick anything after.")
+        self.answers: dict[str, str] = {}
+        self.answer_boxes: dict[str, QComboBox] = {}
+
     def _build_setup(self):
-        self.setup_body = self._scroll_page("Set up", "Pick what you'd like done now. You can always do any of it later "
-                                                      "from the app.")
+        lay = self._page("Customize", "Tick what you want. Click a line to read what it does. The Surface software "
+                                      "comes first; the rest is comfort and tuning for your model.")
+        row = QHBoxLayout()
+        self.tree = QTreeWidget()
+        self.tree.setHeaderHidden(True)
+        self.tree.setIndentation(18)
+        self.tree.setMinimumWidth(300)
+        self.tree.itemChanged.connect(self._on_tree_changed)
+        self.tree.currentItemChanged.connect(lambda cur, _prev: self._show_detail(cur))
+        row.addWidget(self.tree, 3)
+        side = Card()
+        self.detail_title = label("", "h2")
+        self.detail_title.setWordWrap(True)
+        self.detail_text = label("", "muted")
+        self.detail_text.setWordWrap(True)
+        self.detail_flags = label("")
+        self.detail_flags.setWordWrap(True)
+        side.add(self.detail_title)
+        side.add(self.detail_text)
+        side.add(self.detail_flags)
+        side.lay.addStretch(1)
+        row.addWidget(side, 2)
+        lay.addLayout(row, 1)
+        self.setup_note = label("", "muted")
+        self.setup_note.setWordWrap(True)
+        lay.addWidget(self.setup_note)
+        lay.addWidget(button("Preview without changing anything", "link", self._preview), 0, Qt.AlignmentFlag.AlignLeft)
+        self.checks: list[tuple[Pick, dict]] = []
 
     def _build_done(self):
         lay = self._page("You're all set")
@@ -251,28 +366,39 @@ class WelcomeWizard(QDialog):
     def _go(self, i: int):
         i = max(0, min(self.stack.count() - 1, i))
         self.stack.setCurrentIndex(i)
-        names = ["Welcome", "Scan", "Results", "Setup", "Done"]
+        names = ["Welcome", "Scan", "Results", "Questions", "Customize", "Done"]
         self.dots.setText("   ›   ".join(f"<b>{n}</b>" if k == i else n for k, n in enumerate(names)))
         self.dots.setTextFormat(Qt.TextFormat.RichText)
-        self.back_btn.setVisible(i in (2, 3, 4))
-        self.skip_btn.setVisible(i < 4)
+        self.back_btn.setVisible(i in (2, 3, 4, 5))
+        self.skip_btn.setVisible(i < 5)
         self.next_btn.setEnabled(True)
-        self.next_btn.setText({0: "Scan my Surface", 1: "Scanning…", 2: "Next", 3: "Set up selected", 4: "Finish"}[i])
+        self.next_btn.setText({0: "Scan my Surface", 1: "Scanning…", 2: "Next", 3: "Next", 4: "Set up selected",
+                               5: "Finish"}[i])
         if i == 1:
             self.next_btn.setEnabled(False)
             self.back_btn.setVisible(False)
             self._start_scan()
-        if i == 3:
+        if i == 4:
             self._refresh_setup_button()
 
     def _next(self):
         i = self.stack.currentIndex()
-        if i == 3:
-            self._run_selected()
+        if i == 2 and not self.questions:
+            self._go(4)
+        elif i == 3:
+            self._read_answers()
+            self._fill_setup()
+            self._go(4)
         elif i == 4:
+            self._run_selected()
+        elif i == 5:
             self._finish()
         else:
             self._go(i + 1)
+
+    def _back(self):
+        i = self.stack.currentIndex()
+        self._go(2 if (i == 4 and not self.questions) else i - 1)
 
     def _skip(self):
         if confirm(self, "Skip setup?", "You can run setup again any time from “Setup and tour…” at the bottom left.",
@@ -348,6 +474,8 @@ class WelcomeWizard(QDialog):
     def _scan_done(self):
         self.summary = summarize(self.data)
         self._fill_results()
+        self.items = setup_items(self.summary)
+        self._fill_questions()
         self._fill_setup()
         self.next_btn.setEnabled(True)
         QTimer.singleShot(350, lambda: self._go(2))
@@ -409,34 +537,137 @@ class WelcomeWizard(QDialog):
         lay.addWidget(x)
         lay.addStretch(1)
 
-    # ---------------------------------------------------------------- setup
-    def _fill_setup(self):
-        self._clear(self.setup_body)
-        self.items = setup_items(self.summary)
-        self.checks = []
-        if not self.items:
-            c = Card("Nothing needs setting up")
-            if self.summary["assessment"]["level"] != "supported":
-                c.add(label("This system isn't one linux-surface officially supports, so installs aren't offered here. "
-                            "You can still use the Software page, which shows a full warning first.", "muted"))
-            else:
-                c.add(label("Everything looks good. You can change anything later from the app.", "muted"))
-            self.setup_body.addWidget(c)
-            self.setup_body.addStretch(1)
+    # ---------------------------------------------------------------- questions
+    def _fill_questions(self):
+        self._clear(self.questions_body)
+        self.answer_boxes = {}
+        self.questions = questions_for(self.items)
+        if not self.questions:
             return
-        for it in self.items:
-            cb = QCheckBox(it["title"])
-            cb.setChecked(not it.get("optional"))
-            cb.toggled.connect(self._refresh_setup_button)
+        for q in self.questions:
             c = Card()
-            c.add(cb)
-            c.add(label(it["why"], "muted"))
-            self.setup_body.addWidget(c)
-            self.checks.append((cb, it))
-        self.setup_body.addWidget(label("You're asked before each step, or choose “Apply all”. Everything done is "
-                                        "written to a log.", "muted"))
-        self.setup_body.addWidget(button("Preview without changing anything", "link", self._preview))
-        self.setup_body.addStretch(1)
+            top = QHBoxLayout()
+            top.addWidget(label(q["text"]), 1)
+            box = QComboBox()
+            box.addItems(ANSWERS)
+            box.setCurrentText(q["default"])
+            top.addWidget(box)
+            c.add_layout(top)
+            c.add(label(q["help"], "muted"))
+            self.questions_body.addWidget(c)
+            self.answer_boxes[q["id"]] = box
+        self.questions_body.addStretch(1)
+
+    def _read_answers(self):
+        self.answers = {qid: box.currentText() for qid, box in self.answer_boxes.items()}
+
+    # ---------------------------------------------------------------- customize
+    def _fill_setup(self):
+        self.items = setup_items(self.summary)
+        self.tree.blockSignals(True)
+        self.tree.clear()
+        self.checks = []
+        self.nodes: dict[str, QTreeWidgetItem] = {}
+        if not self.items:
+            note = ("This system isn't one linux-surface officially supports, so installs aren't offered here. You can "
+                    "still use the Software page, which shows a full warning first."
+                    if self.summary["assessment"]["level"] != "supported"
+                    else "Everything looks good. You can change anything later from the app.")
+            self.detail_title.setText("Nothing needs setting up")
+            self.detail_text.setText(note)
+            self.detail_flags.setText("")
+            self.tree.blockSignals(False)
+            return
+        start = ticks(self.items, self.answers)
+        groups: dict[str, list[dict]] = {}
+        for it in self.items:
+            groups.setdefault(it["group"], []).append(it)
+        order = [g for g in GROUP_ORDER if g in groups] + sorted(g for g in groups if g not in GROUP_ORDER)
+        for g in order:
+            top = QTreeWidgetItem([g])
+            top.setFlags(top.flags() | Qt.ItemFlag.ItemIsAutoTristate | Qt.ItemFlag.ItemIsUserCheckable)
+            self.tree.addTopLevelItem(top)
+            for it in groups[g]:
+                node = QTreeWidgetItem([it["title"] + ("   · restart" if it.get("reboot") else "")])
+                node.setFlags(node.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                node.setData(0, Qt.ItemDataRole.UserRole, it["id"])
+                node.setCheckState(0, Qt.CheckState.Checked if start[it["id"]] else Qt.CheckState.Unchecked)
+                top.addChild(node)
+                self.nodes[it["id"]] = node
+                self.checks.append((Pick(node), it))
+            top.setExpanded(True)
+        self.tree.blockSignals(False)
+        for c in range(self.tree.topLevelItemCount()):          # parents show their children's state
+            self.tree.topLevelItem(c).setCheckState(0, self.tree.topLevelItem(c).checkState(0))
+        self._resolve_conflicts(None)
+        self.tree.setCurrentItem(self.tree.topLevelItem(0).child(0) if self.tree.topLevelItemCount() else None)
+        self._refresh_setup_button()
+
+    @staticmethod
+    def _conflicts_of(item_id: str) -> tuple[str, ...]:
+        """Ids (as item ids) of the fixes that can't be applied together with this one."""
+        from .. import fixes as fixes_mod
+        if not item_id.startswith("fix-"):
+            return ()
+        try:
+            return tuple("fix-" + c for c in fixes_mod.get(item_id[4:]).conflicts)
+        except Exception:  # noqa: BLE001 - a fix that can't be looked up simply has no known conflicts
+            return ()
+
+    def _resolve_conflicts(self, changed: str | None):
+        """Two ticked fixes that exclude each other can't both be applied. The one just ticked wins; at the start the
+        earlier one in the list does."""
+        ticked = [it["id"] for it in self.items if it["id"] in self.nodes and self.nodes[it["id"]].checkState(0)
+                  == Qt.CheckState.Checked]
+
+        def clash(a: str, b: str) -> bool:
+            return b in self._conflicts_of(a) or a in self._conflicts_of(b)
+        if changed in ticked:
+            losers = [(o, changed) for o in ticked if o != changed and clash(changed, o)]
+        else:
+            losers, kept = [], []
+            for i in ticked:
+                winner = next((k for k in kept if clash(i, k)), None)
+                if winner:
+                    losers.append((i, winner))
+                else:
+                    kept.append(i)
+        told = []
+        self.tree.blockSignals(True)
+        for loser, winner in losers:
+            self.nodes[loser].setCheckState(0, Qt.CheckState.Unchecked)
+            told.append(f"“{_item(self.items, loser)['title']}” was unticked: it can't be used together with "
+                        f"“{_item(self.items, winner)['title']}”.")
+        self.tree.blockSignals(False)
+        self.setup_note.setText(" ".join(told))
+
+    def _on_tree_changed(self, node: QTreeWidgetItem, _col: int):
+        item_id = node.data(0, Qt.ItemDataRole.UserRole)
+        if item_id and node.checkState(0) == Qt.CheckState.Checked:
+            self._resolve_conflicts(item_id)
+        self._refresh_setup_button()
+
+    def _show_detail(self, node: QTreeWidgetItem | None):
+        item_id = node.data(0, Qt.ItemDataRole.UserRole) if node else None
+        if not item_id:
+            self.detail_title.setText(node.text(0) if node else "")
+            self.detail_text.setText("Tick the whole group, or pick single items." if node else "")
+            self.detail_flags.setText("")
+            return
+        it = _item(self.items, item_id)
+        self.detail_title.setText(it["title"])
+        self.detail_text.setText(it["why"] + ((" " + it["note"]) if it.get("note") else ""))
+        flags = []
+        if it.get("reboot") or it["id"] in ("install", "update"):
+            flags.append("Needs a restart to take effect.")
+        if it.get("heat"):
+            flags.append("Makes the computer hotter and louder when it works hard.")
+        if it.get("optional"):
+            flags.append("Optional: not ticked unless you asked for it.")
+        clash = [_item(self.items, c)["title"] for c in self._conflicts_of(item_id) if c in self.nodes]
+        if clash:
+            flags.append("Can't be used together with: " + ", ".join(clash) + ".")
+        self.detail_flags.setText("\n".join(flags))
 
     def _preview(self):
         todo = [it for cb, it in self.checks if cb.isChecked()]
@@ -447,15 +678,19 @@ class WelcomeWizard(QDialog):
                     err=lambda m: notify(self, "Preview", m))
 
     def _refresh_setup_button(self, *_):
-        if self.stack.currentIndex() != 3:
+        if self.stack.currentIndex() != 4:
             return
         n = sum(1 for cb, _ in self.checks if cb.isChecked())
+        restart = any(cb.isChecked() and (it.get("reboot") or it["id"] in ("install", "update")) for cb, it in self.checks)
         self.next_btn.setText(f"Set up {n} selected" if self.checks and n else "Continue")
+        if not self.setup_note.text().startswith("“"):
+            self.setup_note.setText(f"{n} selected." + (" A restart is needed afterwards." if restart else "")
+                                    + " You're asked before each step, and everything done is written to a log.")
 
     def _run_selected(self):
         todo = [it for cb, it in self.checks if cb.isChecked()]
         if not todo:
-            self._go(4)
+            self._go(5)
             self._fill_done([])
             return
         results, everything = [], False
@@ -476,7 +711,7 @@ class WelcomeWizard(QDialog):
         if any(ok for _, ok, _ in results):          # setup has happened: the daily background fixes may start
             self.b.call("finish_setup", ok=lambda _: None, err=lambda m: None)
         self._fill_done(results)
-        self._go(4)
+        self._go(5)
 
     def _fill_done(self, results):
         if not results:

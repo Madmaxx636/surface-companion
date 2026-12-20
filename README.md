@@ -38,7 +38,7 @@ Taken on a Surface Laptop 3 with Ubuntu 26.04 (KDE). Simple view hides the advan
 | Fixes | Known workarounds from the linux-surface wiki, only the ones that apply to your model, each undoable, kept applied automatically and repaired after updates; live Wi-Fi/Bluetooth/WPA3 advisories for the Marvell card |
 | System test | 18 read-only health checks, hands-on tests (keyboard, mouse/touchpad/touch, speakers, ports, camera, Surface Book detach or Type Cover), a CPU stress test with a heat cut-off, and a copyable report |
 | Gaming | Steam games in gamescope with FSR upscaling, per game and chosen automatically for your graphics chip (or by hand, from 100% down to 25% of the screen); the NVIDIA graphics chip for games on Surface Books |
-| Software & updates | Add the linux-surface repository, install the kernel and drivers, check for and apply updates; start an older kernel if an update breaks something, and delete old kernels; make a setup folder for another Surface and write an installer image to a USB stick (Advanced view) |
+| Software & updates | Add the linux-surface repository, install the kernel and drivers, check for and apply updates; start an older kernel if an update breaks something, and delete old kernels; make a setup folder for another Surface, download the newest Kubuntu and write an installer image to a USB stick (Advanced view) |
 
 A tray icon gives one-click performance profile switching.
 

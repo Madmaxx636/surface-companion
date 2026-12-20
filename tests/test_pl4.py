@@ -458,4 +458,4 @@ def test_setup_offers_the_limit_fix_unticked_and_marks_it_opt_in(root, m):
     assert not [i for i in items if i["id"] == "fix-pl4-msr-allow-writes"]       # that one stays on the Fixes page
     m.sb = "enabled"
     opt = [r for r in fixes.evaluate(ctx()) if r["level"] == "optional" and r["status"] == "available"]
-    assert [i["id"] for i in welcome.setup_items(summary(opt))] == ["fix-pl4-current-limit-module"]
+    assert [i["id"] for i in welcome.setup_items(summary(opt)) if "pl4" in i["id"]] == ["fix-pl4-current-limit-module"]

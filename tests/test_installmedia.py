@@ -43,3 +43,10 @@ def test_secure_boot_off_leaves_out_the_key_package(tmp_path):
     for mode, count in (("off", 1), ("keep", 2)):
         r = subprocess.run(["sh", "-c", f'here={tmp_path}; mode={mode}; {body} echo $#'], capture_output=True, text=True)
         assert r.stdout.strip() == str(count)
+
+
+def test_a_newer_kubuntu_is_named_by_its_own_image():
+    assert im.release_of('Kubuntu 26.10 "Stoic Skink" - Release amd64 (20261015)') == "stoic"
+    assert im.release_of('Kubuntu 28.04 LTS "Quick Quokka" - Release amd64') == "quick"
+    with pytest.raises(im.MediaBuildError):
+        im.release_of('Kubuntu 24.04 LTS "Noble Numbat" - Release amd64')

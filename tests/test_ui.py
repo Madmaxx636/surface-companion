@@ -815,8 +815,8 @@ def test_bug_log_card_summarises_views_copies_and_clears(monkeypatch, tmp_path):
             ok(None)
     toasts = []
     win = types.SimpleNamespace(backend=types.SimpleNamespace(call=call), toast=toasts.append, goto=lambda k: None,
-                                register=lambda *a, **k: None, refresh=lambda: None, advanced=False)
-    page = pages.SoftwarePage(win)
+                                register=lambda *a, **k: None, refresh=lambda: None, advanced=False, state=None)
+    page = pages.AboutPage(win)
     page.refresh_bug_status()
     assert "3 recorded (2 errors, 1 handled" in page.bug_status.text()       # this window's two plus the service's one
     page.bug_copy()
@@ -826,3 +826,104 @@ def test_bug_log_card_summarises_views_copies_and_clears(monkeypatch, tmp_path):
     monkeypatch.setattr(pages, "confirm", lambda *a, **k: True)
     page.bug_clear()
     assert errorlog.entries() == [] and "clear_errors" in sent
+
+
+def test_iso_download_button_fetches_the_newest_image(monkeypatch, tmp_path):
+    import types
+    app = _app()  # noqa: F841
+    from surface_companion.pkg import isofetch
+    from surface_companion.ui import pages
+    rels = [isofetch.Release("26.10", "u/kubuntu-26.10-desktop-amd64.iso", "a" * 64),
+            isofetch.Release("26.04.1", "u/kubuntu-26.04.1-desktop-amd64.iso", "b" * 64)]
+    got = {}
+    monkeypatch.setattr(isofetch, "releases", lambda *a, **k: rels)
+    monkeypatch.setattr(isofetch, "download", lambda rel, folder, log, progress=None, *a, **k: got.update(v=rel.version) or str(tmp_path / rel.name))
+    monkeypatch.setattr(pages.QFileDialog, "getExistingDirectory", lambda *a, **k: str(tmp_path))
+
+    def run_local(fn, ok=None, err=None):
+        ok(fn())
+    win = types.SimpleNamespace(backend=types.SimpleNamespace(call=lambda *a, **k: None, run_local=run_local),
+                                toast=lambda m: None, goto=lambda k: None, register=lambda *a, **k: None,
+                                refresh=lambda: None, advanced=False)
+    page = pages.SoftwarePage(win)
+    page.download_iso()
+    assert got["v"] == "26.10" and page.usb_iso.endswith("kubuntu-26.10-desktop-amd64.iso") and page.usb_add.isEnabled()
+    page.iso_which.setCurrentIndex(1)
+    page.download_iso()
+    assert got["v"] == "26.04.1"
+
+
+def test_about_page_shows_versions_fixes_and_flags_an_old_service():
+    import types
+    app = _app()  # noqa: F841
+    from surface_companion import __version__
+    from surface_companion.ui import pages
+    replies = {"get_about": {"daemon_version": "0.0.1", "python": "3.14.0", "modules": ["surface-companion-pl4/1.0"],
+                             "fixes": [{"id": "a", "title": "Fix A", "status": "applied", "level": "recommended"},
+                                       {"id": "b", "title": "Fix B", "status": "available", "level": "optional"}]},
+               "get_software": {"distro": {"name": "Kubuntu 26.04"}, "system": {"kernel": "7.3.9-2-surface", "surface_kernel": True,
+                                                                           "secure_boot": "enabled"},
+                                "components": [{"title": "Surface kernel", "installed": "7.3.9-2", "installable": True},
+                                               {"title": "Unused", "installed": None, "installable": False}]},
+               "get_errors": []}
+
+    def call(action, args=None, ok=None, err=None):
+        if ok:
+            ok(replies.get(action))
+    win = types.SimpleNamespace(backend=types.SimpleNamespace(call=call), toast=lambda m: None, goto=lambda k: None,
+                                register=lambda *a, **k: None, refresh=lambda: None, advanced=False,
+                                state={"device": {"model": "Surface Book 2"}})
+    page = pages.AboutPage(win)
+    page.on_show()
+    assert not page.mismatch.isHidden() and "0.0.1" in page.mismatch.text.text() and __version__ in page.mismatch.text.text()
+    assert "2 fixes apply" in page.fix_summary.text() and "1 in place" in page.fix_summary.text()
+    text = page.version_text()
+    assert "Surface kernel: 7.3.9-2" in text and "fix b: available" in text and "Surface Book 2" in text
+    assert "Unused" not in text
+
+
+def test_setup_wizard_asks_questions_groups_the_list_and_keeps_conflicting_fixes_apart(monkeypatch):
+    import types
+    app = _app()  # noqa: F841
+    from PyQt6.QtCore import Qt
+    from surface_companion.ui import prefs, welcome
+    monkeypatch.setattr(prefs, "put", lambda k, v: None)
+
+    def fx(fid, level, cat, reboot=False):
+        return {"id": fid, "title": fid, "summary": "about " + fid, "level": level, "status": "available", "scope": "system",
+                "applicable": True, "category": cat, "reboot": reboot, "note": ""}
+    fixes = [fx("zram-swap", "recommended", "Memory"), fx("hibernate-swap", "optional", "Power", True),
+             fx("kbd-wake-sam", "optional", "Sleep"), fx("sam-nowake", "optional", "Sleep")]
+    data = {"state": {"device": {"model": "Surface Laptop 3", "family": "laptop", "is_surface": True, "kernel": "7"}},
+            "software": {"distro": {"family": "debian"}, "assessment": {"level": "supported", "reasons": []},
+                         "system": {"repo": True}, "components": []},
+            "kernel": {"installed": "x", "running": "x", "running_is_surface": True}, "slow": {}, "fixes": fixes, "updates": {"updates": [], "warnings": []}}
+    from PyQt6.QtWidgets import QWidget
+
+    class Win(QWidget):
+        backend = types.SimpleNamespace(call=lambda *a, **k: None)
+    win = Win()
+    dlg = welcome.WelcomeWizard(win)
+    dlg.summary = welcome.summarize(data)
+    dlg.items = welcome.setup_items(dlg.summary)
+    dlg._fill_questions()
+    assert [q["id"] for q in dlg.questions] == ["keys", "hibernate", "zram"]
+    assert dlg.answer_boxes["zram"].currentText() == "Yes"
+    dlg.answer_boxes["hibernate"].setCurrentText("Yes")
+    dlg.answer_boxes["keys"].setCurrentText("Yes")
+    dlg._read_answers()
+    dlg._fill_setup()
+    groups = [dlg.tree.topLevelItem(i).text(0) for i in range(dlg.tree.topLevelItemCount())]
+    assert groups == ["Sleep", "Power", "Memory"]
+    on = {it["id"] for p, it in dlg.checks if p.isChecked()}
+    assert on == {"fix-zram-swap", "fix-hibernate-swap", "fix-kbd-wake-sam"}
+    dlg.nodes["fix-sam-nowake"].setCheckState(0, Qt.CheckState.Checked)          # conflicts with the keyboard wake
+    on = {it["id"] for p, it in dlg.checks if p.isChecked()}
+    assert "fix-sam-nowake" in on and "fix-kbd-wake-sam" not in on and "unticked" in dlg.setup_note.text()
+    dlg.tree.setCurrentItem(dlg.nodes["fix-hibernate-swap"])
+    assert "restart" in dlg.detail_flags.text().lower() and "Optional" in dlg.detail_flags.text()
+    # navigation: questions are skipped when there are none
+    dlg.stack.setCurrentIndex(4)
+    dlg.questions = []
+    dlg._back()
+    assert dlg.stack.currentIndex() == 2

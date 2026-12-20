@@ -4,14 +4,14 @@ import subprocess
 import time
 from pathlib import Path
 
-from PyQt6.QtCore import QTimer, Qt
+from PyQt6.QtCore import QTimer, Qt, pyqtSignal
 from PyQt6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel,
                              QLineEdit, QProgressBar, QScrollArea, QVBoxLayout, QWidget)
 
 from .. import fixes as fixes_mod
 from ..fixes.base import Ctx
 from ..device import Device
-from ..pkg import community, distro as dist, installmedia, usbkit
+from ..pkg import community, distro as dist, installmedia, isofetch, usbkit
 from .dialogs import ChangelogDialog, confirm, confirm_risk, notify
 from . import prefs
 from .. import changelog, errorlog, handson as hands, updates
@@ -1587,6 +1587,7 @@ class TestPage(Page):
 # ------------------------------------------------------------------------------------------ software
 
 class SoftwarePage(Page):
+    iso_progress = pyqtSignal(int, int)
     key, title = "software", "Software & Updates"
     subtitle = "Install the Surface kernel and drivers, and keep them up to date."
 
@@ -1705,9 +1706,18 @@ class SoftwarePage(Page):
         self.usb = self.adv(Card("Write an installer to a USB stick"))
         self.usb.add(Banner("<b>This erases everything on the stick you choose.</b> Only USB sticks are offered; your "
                             "computer's own drives never are.", "bad"))
-        self.usb.add(label("Pick the installer image (.iso) you downloaded from your distribution, and the stick to put it "
-                           "on. The stick is checked against the image after writing.", "muted"))
+        self.usb.add(label("Download the newest Kubuntu from here, or pick an installer image (.iso) you already have, "
+                           "then the stick to put it on. The stick is checked against the image after writing.", "muted"))
         self.usb_iso = ""
+        self.iso_which = QComboBox()
+        self.iso_which.addItem("Newest Kubuntu", False)
+        self.iso_which.addItem("Newest long-term-support Kubuntu", True)
+        self.iso_get = button("Download…", on_click=self.download_iso)
+        self.iso_progress.connect(self._iso_progress)
+        dr = QHBoxLayout()
+        dr.addWidget(self.iso_which, 1)
+        dr.addWidget(self.iso_get)
+        self.usb.add_layout(dr)
         self.usb_iso_label = label("No image chosen.", "muted")
         self.usb_pick = button("Choose image…", on_click=self.pick_iso)
         r = QHBoxLayout()
@@ -1717,7 +1727,7 @@ class SoftwarePage(Page):
         self.usb_add = button("Add Surface setup to this Kubuntu image", on_click=self.build_media)
         self.usb_add.setEnabled(False)
         self.usb.add(self.usb_add)
-        self.usb.add(label("Makes a new copy of a Kubuntu 26.04 image with the Surface kernel and this app on it. After "
+        self.usb.add(label("Makes a new copy of a Kubuntu 26.04 or newer image with the Surface kernel and this app on it. After "
                            "installing, a popup at first login sets them up with one password. Needs an internet "
                            "connection, about 6 GB free and a few minutes.", "muted"))
         self.usb_sha = QLineEdit()
@@ -1737,20 +1747,6 @@ class SoftwarePage(Page):
         self.usb_write.setEnabled(False)
         self.usb.add(self.usb_write)
         self.body.addWidget(self.usb)
-
-        self.bug = Card("Bug log")
-        self.bug.add(label("Every error the app runs into is written here, with your user name, computer name and home "
-                           "folder taken out. Nothing is sent anywhere: copy or save the report and attach it to a bug "
-                           "report yourself.", "muted"))
-        self.bug_status = label("", "muted")
-        self.bug.add(self.bug_status)
-        br = QHBoxLayout()
-        for text, fn in (("View", self.bug_view), ("Copy report", self.bug_copy), ("Save report…", self.bug_save),
-                         ("Clear", self.bug_clear)):
-            br.addWidget(button(text, on_click=fn))
-        br.addStretch(1)
-        self.bug.add_layout(br)
-        self.body.addWidget(self.bug)
 
         self.diag = self.adv(Card("Support"))
         self.diag.add(label("Collect a diagnostics bundle (device info, kernel messages, loaded drivers) to attach "
@@ -1785,6 +1781,39 @@ class SoftwarePage(Page):
         self.usb_add.setEnabled(True)
         self.usb_iso_label.setText(Path(path).name)
         self._usb_ready()
+
+    def download_iso(self):
+        folder = QFileDialog.getExistingDirectory(self, "Where should the image be saved?", str(Path.home() / "Downloads"))
+        if not folder:
+            return
+        lts = bool(self.iso_which.currentData())
+        self.iso_get.setEnabled(False)
+        self.usb_pick.setEnabled(False)
+        self.usb_iso_label.setText("Looking for the newest release…")
+
+        def work():
+            rel = isofetch.pick(isofetch.releases(), lts)
+            self.usb_iso_label.setText(f"Downloading {rel.label}…")
+            return isofetch.download(rel, folder, lambda line: None, lambda a, b: self.iso_progress.emit(a, b))
+
+        def done(path):
+            self.iso_get.setEnabled(True)
+            self.usb_pick.setEnabled(True)
+            self.usb_iso = path
+            self.usb_add.setEnabled(True)
+            self.usb_iso_label.setText(Path(path).name + " (downloaded and checked)")
+            self._usb_ready()
+
+        def failed(msg):
+            self.iso_get.setEnabled(True)
+            self.usb_pick.setEnabled(True)
+            self.usb_iso_label.setText("No image chosen." if not self.usb_iso else Path(self.usb_iso).name)
+            notify(self, "The download didn't work", msg)
+        self.b.run_local(work, ok=done, err=failed)
+
+    def _iso_progress(self, got: int, total: int):
+        if total:
+            self.usb_iso_label.setText(f"Downloading… {got * 100 // total}% ({got // 1024 ** 2} of {total // 1024 ** 2} MB)")
 
     def build_media(self):
         source = Path(self.usb_iso)
@@ -1946,7 +1975,6 @@ class SoftwarePage(Page):
         self.load_password()
         self.load_updates()
         self.load_kernels()
-        self.refresh_bug_status()
         self.b.call("get_software", ok=self.render, err=self.win.toast)
         if self.win.advanced:
             self.refresh_usb()
@@ -2071,6 +2099,139 @@ class SoftwarePage(Page):
         if confirm(self, "Install updates?", f"{len(pkgs)} package(s) will be updated.", detail, "Update"):
             self.win.run_job("Updating", "apply_updates", {"pkgs": pkgs}, lambda ok, m: self.check())
 
+    def diagnostics(self):
+        self.win.run_job("Diagnostics", "diagnostics", {},
+                         lambda ok, msg: None)
+
+
+class AboutPage(Page):
+    key, title = "about", "About"
+    subtitle = "Which versions are running, what is installed, and the log of anything that went wrong."
+
+    def build(self):
+        self.mismatch = Banner("", "warn")
+        self.mismatch.hide()
+        self.body.addWidget(self.mismatch)
+
+        self.app_card = Card("Surface Companion")
+        self.app_rows = QVBoxLayout()
+        self.app_card.add_layout(self.app_rows)
+        ar = QHBoxLayout()
+        ar.addWidget(button("What's new in this version", on_click=lambda: ChangelogDialog(
+            self, "Surface Companion", lambda: changelog.app_text()).exec()))
+        ar.addWidget(button("Copy all version info", on_click=self.copy_info))
+        ar.addStretch(1)
+        self.app_card.add_layout(ar)
+        self.app_card.add(label("An unofficial, community-made app. It is not made or supported by Microsoft. "
+                                "Source code, issues and releases: https://github.com/Madmaxx636/surface-companion", "muted"))
+        self.body.addWidget(self.app_card)
+
+        self.sys_card = Card("This computer")
+        self.sys_rows = QVBoxLayout()
+        self.sys_card.add_layout(self.sys_rows)
+        self.body.addWidget(self.sys_card)
+
+        self.parts_card = Card("Installed Surface software")
+        self.parts_rows = QVBoxLayout()
+        self.parts_card.add_layout(self.parts_rows)
+        self.body.addWidget(self.parts_card)
+
+        self.fix_card = Card("Fixes")
+        self.fix_summary = label("", "muted")
+        self.fix_card.add(self.fix_summary)
+        self.fix_rows = QVBoxLayout()
+        self.fix_card.add_layout(self.fix_rows)
+        self.fix_card.add(button("Open the Fixes page", on_click=lambda: self.win.goto("fixes")))
+        self.body.addWidget(self.fix_card)
+
+        self.bug = Card("Bug log")
+        self.bug.add(label("Every error the app runs into is written here, with your user name, computer name and home "
+                           "folder taken out. Nothing is sent anywhere: copy or save the report and attach it to a bug "
+                           "report yourself.", "muted"))
+        self.bug_status = label("", "muted")
+        self.bug.add(self.bug_status)
+        br = QHBoxLayout()
+        for text, fn in (("View", self.bug_view), ("Copy report", self.bug_copy), ("Save report…", self.bug_save),
+                         ("Clear", self.bug_clear)):
+            br.addWidget(button(text, on_click=fn))
+        br.addStretch(1)
+        self.bug.add_layout(br)
+        self.body.addWidget(self.bug)
+        self.info: dict = {}
+
+    @staticmethod
+    def _fill(box: QVBoxLayout, rows: list[tuple[str, str]]):
+        while box.count():
+            w = box.takeAt(0).widget()
+            if w:
+                w.setParent(None)                 # gone at once, not at the next event-loop turn
+                w.deleteLater()
+        for name, value in rows:
+            box.addWidget(Row(name, "", label(value or "—", "muted")))
+
+    def on_show(self):
+        from .. import __version__
+        self.info = {"app": __version__}
+        self._fill(self.app_rows, [("App version", __version__), ("Background service", "checking…")])
+        self.b.call("get_about", ok=self._got_about, err=lambda m: None)
+        self.b.call("get_software", ok=self._got_software, err=lambda m: None)
+        self.refresh_bug_status()
+
+    def _got_about(self, d: dict):
+        from .. import __version__
+        self.info.update(d)
+        svc = d.get("daemon_version", "?")
+        self._fill(self.app_rows, [("App version", __version__), ("Background service", svc),
+                                   ("Python", d.get("python", "")), ("Qt", self._qt())])
+        stale = svc != __version__
+        self.mismatch.setVisible(stale)
+        if stale:
+            self.mismatch.set_text(f"The window is version {__version__} but the background service is still {svc}. "
+                                   "Restart the computer, or run: sudo systemctl restart surface-companion")
+        fx = d.get("fixes", [])
+        counts = {k: sum(1 for f in fx if f["status"] == k) for k in ("applied", "available", "conflict", "unknown")}
+        self.fix_summary.setText(f"{len(fx)} fixes apply to this computer: {counts['applied']} in place, "
+                                 f"{counts['available']} available, {counts['conflict'] + counts['unknown']} need a look.")
+        self._fill(self.fix_rows, [(f["title"], {"applied": "In place", "available": "Not applied",
+                                                  "conflict": "Conflicts with another", "unknown": "Couldn't check"
+                                                  }.get(f["status"], f["status"])) for f in fx if f["status"] != "not-needed"])
+        mods = d.get("modules") or []
+        if mods:
+            self.fix_card.add(label("Kernel modules built by this app: " + "; ".join(mods), "muted"))
+
+    @staticmethod
+    def _qt() -> str:
+        from PyQt6.QtCore import QT_VERSION_STR
+        return QT_VERSION_STR
+
+    def _got_software(self, d: dict):
+        dev = (self.win.state or {}).get("device", {})
+        dist_ = d.get("distro", {})
+        sysd = d.get("system", {})
+        self._fill(self.sys_rows, [("Model", dev.get("model", "")), ("Running kernel", sysd.get("kernel", "")),
+                                   ("Surface kernel", "yes" if sysd.get("surface_kernel") else "no"),
+                                   ("System", dist_.get("name") or dist_.get("id", "")),
+                                   ("Secure Boot", sysd.get("secure_boot", ""))])
+        self._fill(self.parts_rows, [(c["title"], c["installed"] or "Not installed") for c in d.get("components", [])
+                                     if c["installable"] or c["installed"]])
+        self.info["components"] = [(c["title"], c["installed"]) for c in d.get("components", []) if c["installed"]]
+        self.info["system"] = sysd
+
+    def copy_info(self):
+        from PyQt6.QtWidgets import QApplication
+        QApplication.clipboard().setText(errorlog.scrub(self.version_text()))
+        self.win.toast("Version info copied.")
+
+    def version_text(self) -> str:
+        i = self.info
+        dev = (self.win.state or {}).get("device", {})
+        lines = [f"Surface Companion {i.get('app', '')} (service {i.get('daemon_version', '?')})",
+                 f"Model: {dev.get('model', '?')}", f"Kernel: {(i.get('system') or {}).get('kernel', '?')}",
+                 f"Python {i.get('python', '?')}, Qt {self._qt()}"]
+        lines += [f"{t}: {v}" for t, v in i.get("components", [])]
+        lines += [f"fix {f['id']}: {f['status']}" for f in i.get("fixes", [])]
+        return "\n".join(lines) + "\n"
+
     def _all_errors(self, done):
         """Entries from this window and from the background service, oldest first, passed to `done`."""
         mine = [dict(e, source=e.get("source", "?")) for e in errorlog.entries()]
@@ -2096,9 +2257,7 @@ class SoftwarePage(Page):
                                         self.win.toast("Report copied.")))
 
     def _report(self, items) -> str:
-        from .. import __version__
-        head = f"Surface Companion {__version__}\n"
-        return head + errorlog.render(items)
+        return errorlog.scrub(self.version_text()) + "\n" + errorlog.render(items)
 
     def bug_save(self):
         def save(items):
@@ -2114,7 +2273,3 @@ class SoftwarePage(Page):
                    "", "Clear", danger=True):
             errorlog.clear()
             self.b.call("clear_errors", ok=lambda _: self.refresh_bug_status(), err=lambda m: self.refresh_bug_status())
-
-    def diagnostics(self):
-        self.win.run_job("Diagnostics", "diagnostics", {},
-                         lambda ok, msg: None)

@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- **About page.** A new About entry in the sidebar shows the app and background-service versions (and warns when
+  they differ, which is what happens after an update before a restart), Python and Qt, your model, kernel, system and
+  Secure Boot state, the version of each installed Surface component, every fix that applies and where it stands, and
+  the kernel modules this app built. "Copy all version info" puts it on the clipboard for a bug report, with personal
+  details removed. The Bug log card moved here from Software & Updates.
+- **First-run setup is now a real installer.** After the scan there is a page of questions, shown only when they
+  apply to your model: wake from the keyboard, wake when the lid opens, waking in a bag, hibernation, compressed memory
+  (zram), dual-booting Windows, and maximum speed. Your answers choose what is ticked on the Customize page, a grouped
+  list (Surface software, Sleep, Power, Memory, Performance) with a description pane that says what each item does, whether
+  it needs a restart, whether it makes the computer hotter, and what it can't be combined with. Ticking something that
+  clashes with another item unticks the other and tells you. Nothing changes until you press the button, and you are
+  still asked before each step.
+- **Download the newest Kubuntu from the app.** The installer-image card has a Download button that reads Canonical's
+  image server, picks the newest release (or the newest long-term-support one), downloads it, and keeps it only if
+  its SHA-256 matches and, where gpgv is installed, the checksum list's Ubuntu signature checks out. A copy already
+  in the folder is reused. Adding the Surface setup now works with any Kubuntu 26.04 or newer, not only 26.04.
+
 ## 0.16.0
 
 - **CPU limit with Secure Boot on (Surface Book 2).** The fix needs a module signed with an enrolled key, and

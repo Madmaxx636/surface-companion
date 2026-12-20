@@ -11,7 +11,7 @@ Write down the model, Ubuntu release and app version first. If a step fails, att
 1. Write the drive from the app (Software & Updates, Advanced view) and install Kubuntu from it.
 2. At first login the "Set up Surface" popup appears. Choose Yes, pick the Secure Boot option, type your password once.
 3. Restart. With Secure Boot kept: the blue screen asks to enrol the key (code `surface`).
-4. Surface Companion's first-run setup opens by itself. Choose "Preview without changing anything": nothing changes.
+4. Surface Companion's first-run setup opens by itself. Answer the questions page, check the Customize list matches your answers, tick two items that conflict (keyboard wake and "prevent battery wakeups") and confirm the first is unticked. Choose "Preview without changing anything": nothing changes.
 5. Run setup and choose **Apply all**. No step should ask for a password again.
 6. Restart, then check:
    - [ ] `uname -r` ends in `surface`, without picking it in the boot menu.

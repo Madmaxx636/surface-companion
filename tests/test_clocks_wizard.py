@@ -173,3 +173,41 @@ def test_user_scope_fixes_are_not_run_by_the_wizard():
     d = _data()
     d["fixes"][0]["scope"] = "user"
     assert [i["id"] for i in welcome.setup_items(welcome.summarize(d))] == ["install"]
+
+
+def _fix(fid, level="optional", category="Sleep", reboot=False):
+    return {"id": fid, "title": fid.replace("-", " ").title(), "summary": "does " + fid, "level": level, "status": "available",
+            "scope": "system", "applicable": True, "category": category, "reboot": reboot, "note": ""}
+
+
+def _offer(*fixes):
+    d = _data()
+    d["fixes"] = list(fixes)
+    return welcome.summarize(d)
+
+
+def test_comfort_fixes_are_offered_unticked_with_their_group_and_restart_flag():
+    items = welcome.setup_items(_offer(_fix("zram-swap", "recommended", "Memory"), _fix("hibernate-swap", "optional", "Power", True),
+                                       _fix("kbd-wake-sam"), _fix("zswap-nonsense")))
+    by = {i["id"]: i for i in items}
+    assert set(by) == {"install", "fix-zram-swap", "fix-hibernate-swap", "fix-kbd-wake-sam"}      # unknown optional fixes stay out
+    assert by["install"]["group"] == "Surface software" and by["fix-hibernate-swap"]["group"] == "Power"
+    assert by["fix-hibernate-swap"]["optional"] and by["fix-hibernate-swap"]["reboot"] and not by["fix-zram-swap"].get("optional")
+
+
+def test_only_questions_that_matter_here_are_asked_and_defaults_follow_the_fix_level():
+    items = welcome.setup_items(_offer(_fix("zram-swap", "recommended", "Memory"), _fix("hibernate-swap", "optional", "Power"),
+                                       _fix("kbd-wake-sam")))
+    qs = {q["id"]: q for q in welcome.questions_for(items)}
+    assert set(qs) == {"keys", "hibernate", "zram"}                      # no lid, bag, Windows or speed question
+    assert qs["zram"]["default"] == "Yes" and qs["hibernate"]["default"] == "No preference"
+
+
+def test_answers_turn_fixes_on_and_off_without_touching_the_rest():
+    items = welcome.setup_items(_offer(_fix("zram-swap", "recommended", "Memory"), _fix("hibernate-swap", "optional", "Power"),
+                                       _fix("kbd-wake-sam"), _fix("sam-nowake")))
+    start = welcome.ticks(items, {})
+    assert start["fix-zram-swap"] and not start["fix-hibernate-swap"] and not start["fix-kbd-wake-sam"]
+    on = welcome.ticks(items, {"hibernate": "Yes", "zram": "No", "keys": "No"})
+    assert on["fix-hibernate-swap"] and not on["fix-zram-swap"] and on["fix-sam-nowake"] and not on["fix-kbd-wake-sam"]
+    assert welcome.ticks(items, {"keys": "Yes"})["fix-kbd-wake-sam"] and welcome.ticks(items, {"keys": "Yes"})["install"]

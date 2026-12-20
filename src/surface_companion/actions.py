@@ -18,7 +18,7 @@ from typing import Callable
 from . import actionlog, automation, device, fixes, profiles, stress, sysfs, systemtest
 from .fixes import auto as autofix, virtualcam
 from .fixes.base import Ctx, run_fix
-from . import errorlog, kernels, passwordless, updates
+from . import __version__, errorlog, kernels, passwordless, updates
 from .hw import throttle
 from .hw import battery, book, camera, clocks, cores, display, gpu, pen, perf, sensors, sleep, thermal
 from .pkg import community, distro as dist, media, nvidia, planner
@@ -170,6 +170,16 @@ def get_device() -> device.Device:
 
 def get_distro() -> dist.Distro:
     return _distro_cache.get(dist.detect)
+
+
+def get_about(a) -> dict:
+    """Versions as the background service sees them, and where every fix stands."""
+    import platform
+    mods = [l.split(",")[0].strip() + " " + l.split(",")[1].strip() for l in
+            (sysfs.run(["dkms", "status"]).stdout or "").splitlines() if "surface-companion" in l and "," in l]
+    return {"daemon_version": __version__, "python": platform.python_version(), "modules": mods,
+            "fixes": [{"id": f["id"], "title": f["title"], "status": f["status"], "level": f["level"]}
+                      for f in fixes.evaluate(_ctx())]}
 
 
 def fast_state() -> dict:
@@ -610,6 +620,7 @@ def build(settings: Settings) -> dict[str, Action]:
         "get_throttle": Action(POLKIT_READ, lambda a: throttle.state()),
         "set_throttle": Action(POLKIT_CONTROL, lambda a: throttle.configure(a["source"], a["setting"])),
         "get_updates": Action(POLKIT_READ, lambda a: updates.load()),
+        "get_about": Action(POLKIT_READ, get_about),
         "get_errors": Action(POLKIT_READ, lambda a: errorlog.entries()),
         "clear_errors": Action(POLKIT_ADMIN, lambda a: errorlog.clear()),
         "get_kernels": Action(POLKIT_READ, lambda a: kernels.state()),

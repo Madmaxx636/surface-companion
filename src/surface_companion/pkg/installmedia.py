@@ -12,6 +12,7 @@ apt checks every download against the Ubuntu and linux-surface signatures. Nothi
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -52,9 +53,16 @@ def release_of(disk_info: str) -> str:
     if not disk_info.startswith("Kubuntu"):
         raise MediaBuildError("Only Kubuntu images are supported so far.")
     version = ".".join(disk_info.split()[1].split(".")[:2])
-    if version not in RELEASES:
-        raise MediaBuildError(f"Kubuntu {version} isn't supported yet (supported: {', '.join(RELEASES)}).")
-    return RELEASES[version]
+    named = re.search(r'"([A-Za-z]+) [A-Za-z]+"', disk_info)             # Kubuntu 26.04.1 LTS "Resolute Raccoon"
+    if version in RELEASES:
+        return RELEASES[version]
+    try:
+        newer = tuple(int(p) for p in version.split(".")) >= (26, 4)
+    except ValueError:
+        newer = False
+    if named and newer:                                                  # a release newer than this app: the image names it
+        return named.group(1).lower()
+    raise MediaBuildError(f"Kubuntu {version} isn't supported (26.04 and newer are).")
 
 
 def unpackfs_conf(original: str) -> str:

@@ -80,6 +80,12 @@ def _box(p):
     p.drawLine(QPointF(12, 13), QPointF(12, 21))
 
 
+def _info(p):
+    p.drawEllipse(QPointF(12, 12), 9, 9)
+    p.drawLine(QPointF(12, 11), QPointF(12, 17))
+    p.drawPoint(QPointF(12, 7.5))
+
+
 def _battery(p):
     p.drawRoundedRect(QRectF(3, 7, 16, 10), 2, 2)
     p.drawLine(QPointF(21, 10), QPointF(21, 14))
@@ -91,7 +97,7 @@ def _test(p):
 
 
 DRAW = {"test": _test, "home": _home, "display": _sun, "performance": _gauge, "sleep": _moon, "pen": _pen,
-        "camera": _camera, "book": _book, "fixes": _wrench, "software": _box, "battery": _battery}
+        "camera": _camera, "book": _book, "fixes": _wrench, "software": _box, "about": _info, "battery": _battery}
 
 
 def icon(name: str, color: str, size: int = 20) -> QIcon:
