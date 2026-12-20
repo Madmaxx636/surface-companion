@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.17.0
 
 - **About page.** A new About entry in the sidebar shows the app and background-service versions (and warns when
   they differ, which is what happens after an update before a restart), Python and Qt, your model, kernel, system and
