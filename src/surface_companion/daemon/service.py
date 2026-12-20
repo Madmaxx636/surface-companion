@@ -21,7 +21,7 @@ import gi
 gi.require_version("Gio", "2.0")
 from gi.repository import Gio, GLib  # noqa: E402
 
-from .. import actionlog, __version__, actions, sysfs  # noqa: E402
+from .. import actionlog, errorlog, __version__, actions, sysfs  # noqa: E402
 from ..hw import throttle  # noqa: E402
 
 NAME = "org.surfacecompanion.Daemon"
@@ -105,8 +105,11 @@ class Daemon:
         except Exception as e:  # noqa: BLE001 - always answer the caller
             if not isinstance(e, (ValueError, RuntimeError, KeyError, PermissionError)):
                 sys.stderr.write(traceback.format_exc())   # unexpected: keep the details for bug reports
+                errorlog.record(f"daemon: {name}", exc=e)
             else:
                 sys.stderr.write(f"{name}: {e}\n")
+                if not isinstance(e, PermissionError):
+                    errorlog.record(f"daemon: {name}", exc=e, level="warning")
             invocation.return_dbus_error("org.surfacecompanion.Error.Failed", str(e) or e.__class__.__name__)
 
     def _emit(self, signal: str, fmt: str, values: tuple):
@@ -125,6 +128,7 @@ class Daemon:
             self._emit("JobFinished", "(sbs)", (job, True, msg if isinstance(msg, str) else json.dumps(msg)))
         except Exception as e:  # noqa: BLE001
             actionlog.record(f"failed: {e}")
+            errorlog.record("daemon: job", exc=e, level="warning" if isinstance(e, (ValueError, RuntimeError)) else "error")
             self._emit("JobFinished", "(sbs)", (job, False, str(e) or e.__class__.__name__))
         finally:
             self.job_lock.release()
@@ -137,11 +141,13 @@ class Daemon:
                 throttle.hold_temperature()
             except Exception as e:  # noqa: BLE001 - never take the service down
                 sys.stderr.write(f"temperature hold: {e}\n")
+                errorlog.record("daemon: temperature hold", exc=e, level="warning")
         if self._ticks % 10 == 1:
             try:
                 throttle.apply()
             except Exception as e:  # noqa: BLE001 - never take the service down
                 sys.stderr.write(f"thermal limits: {e}\n")
+                errorlog.record("daemon: thermal limits", exc=e, level="warning")
 
     def _tick(self):
         self._hold_thermal_limits()
@@ -153,8 +159,9 @@ class Daemon:
         def go():
             try:
                 actions.run_background(self.settings, reason)
-            except Exception:  # noqa: BLE001 - never take the service down
+            except Exception as e:  # noqa: BLE001 - never take the service down
                 sys.stderr.write(traceback.format_exc())
+                errorlog.record("daemon: automatic fixes", exc=e)
         threading.Thread(target=go, daemon=True).start()
         return True
 
@@ -165,6 +172,7 @@ class Daemon:
             errs = self.settings.reapply()
             if errs:
                 sys.stderr.write("reapply after resume: " + "; ".join(errs) + "\n")
+                errorlog.record("daemon: reapply after resume", "; ".join(errs), level="warning")
 
     def run(self):
         info = Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0]
@@ -179,6 +187,7 @@ class Daemon:
         def name_acquired(conn, name):
             for e in self.settings.reapply():
                 sys.stderr.write(f"reapply at start: {e}\n")
+                errorlog.record("daemon: reapply at start", str(e), level="warning")
             self.settings.kbd.start_if_configured()
             GLib.timeout_add_seconds(1, self._tick)
             # Automatic fixes: a minute after start (boot or install), then once a day.
@@ -206,6 +215,7 @@ def main(argv=None):
     ap.add_argument("--update", action="store_true",
                     help="install updates once if turned on, then exit (run by surface-companion-update.service)")
     a = ap.parse_args(argv)
+    errorlog.install_hooks("daemon")
     if a.watch:
         from .. import watcher
         return watcher.run()

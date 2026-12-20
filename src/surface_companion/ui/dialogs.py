@@ -8,6 +8,7 @@ from PyQt6.QtCore import QTimer, Qt, pyqtSignal
 from PyQt6.QtWidgets import (QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QProgressBar,
                              QScrollArea, QVBoxLayout)
 
+from .. import errorlog
 from . import icons
 from .widgets import LogView, button, label
 
@@ -73,6 +74,8 @@ class JobDialog(QDialog):
 
     def _finish(self, ok, msg):
         self.finished_ok = ok
+        if not ok:
+            errorlog.record(f"job: {self.windowTitle()}", msg, level="warning")
         self.clock.stop()
         self.bar.setRange(0, 100)
         self.bar.setValue(100 if ok else 0)

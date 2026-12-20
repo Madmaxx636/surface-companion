@@ -18,7 +18,7 @@ from typing import Callable
 from . import actionlog, automation, device, fixes, profiles, stress, sysfs, systemtest
 from .fixes import auto as autofix, virtualcam
 from .fixes.base import Ctx, run_fix
-from . import kernels, passwordless, updates
+from . import errorlog, kernels, passwordless, updates
 from .hw import throttle
 from .hw import battery, book, camera, clocks, cores, display, gpu, pen, perf, sensors, sleep, thermal
 from .pkg import community, distro as dist, media, nvidia, planner
@@ -269,6 +269,11 @@ def diagnostics(log: Log, out_dir: str | Path | None = None) -> str:
     (work / "state.json").write_text(json.dumps(fast_state(), indent=1))
     (work / "os-release").write_text(sysfs.read("/etc/os-release", "") or "")
     (work / "cmdline").write_text(sysfs.read("/proc/cmdline", "") or "")
+    (work / "errors.txt").write_text(errorlog.render(errorlog.entries()))          # already scrubbed when written
+    try:
+        (work / "actions.log").write_text(errorlog.scrub(actionlog.path().read_text(errors="replace")[-200_000:]))
+    except OSError:
+        pass
     archive = outdir / f"surface-diagnostics-{stamp}.tar.gz"
     with tarfile.open(archive, "w:gz") as t:
         t.add(work, arcname=work.name)
@@ -605,6 +610,8 @@ def build(settings: Settings) -> dict[str, Action]:
         "get_throttle": Action(POLKIT_READ, lambda a: throttle.state()),
         "set_throttle": Action(POLKIT_CONTROL, lambda a: throttle.configure(a["source"], a["setting"])),
         "get_updates": Action(POLKIT_READ, lambda a: updates.load()),
+        "get_errors": Action(POLKIT_READ, lambda a: errorlog.entries()),
+        "clear_errors": Action(POLKIT_ADMIN, lambda a: errorlog.clear()),
         "get_kernels": Action(POLKIT_READ, lambda a: kernels.state()),
         "pin_kernel": Action(POLKIT_ADMIN, lambda a, log: kernels.pin(str(a["release"]), log), job=True),
         "remove_kernels": Action(POLKIT_ADMIN, lambda a, log: kernels.remove([str(r) for r in a["releases"]], log), job=True),

@@ -1,7 +1,7 @@
 """Hotfix catalogue."""
 from __future__ import annotations
 
-from .. import profiles
+from .. import errorlog, profiles
 from .base import Ctx, Fix
 from . import catalog
 
@@ -22,6 +22,7 @@ def evaluate(ctx: Ctx) -> list[dict]:
             note = f.note(ctx) if f.note else ""
             choices = f.choices(ctx) if (f.choices and status == "available") else []
         except Exception as e:  # noqa: BLE001 - one broken probe must not hide the others
+            errorlog.record(f"fix check: {f.id}", exc=e, level="warning")
             status, level, note, choices = "unknown", f.level, "", []
         fixes[f.id] = f
         rows[f.id] = {"id": f.id, "title": f.title, "summary": f.summary, "category": f.category,

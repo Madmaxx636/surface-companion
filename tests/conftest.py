@@ -59,3 +59,9 @@ def _autofix_paths(tmp_path_factory, monkeypatch):
         return True
     no_wait.real = auto.wait_for_package_manager             # tests of the real wait use this
     monkeypatch.setattr(auto, "wait_for_package_manager", no_wait)
+
+
+@pytest.fixture(autouse=True)
+def _private_log_dir(tmp_path_factory, monkeypatch):
+    """Errors that tests provoke on purpose must not land in the real person's bug log."""
+    monkeypatch.setenv("SC_LOG_DIR", str(tmp_path_factory.mktemp("logs")))

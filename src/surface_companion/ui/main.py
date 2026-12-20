@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections import defaultdict, deque
 
-from PyQt6.QtCore import QTimer, Qt
+from PyQt6.QtCore import QTimer, Qt, pyqtSignal
 from PyQt6.QtWidgets import (QMenu as _QMenu, QButtonGroup, QFrame, QHBoxLayout, QLabel, QMainWindow, QPushButton,
                              QStackedWidget, QTabBar, QSystemTrayIcon, QVBoxLayout, QWidget)
 
@@ -34,6 +34,8 @@ TAB_NAMES = {"performance": "Power & heat", "tuning": "Cores & graphics", "softw
 
 
 class MainWindow(QMainWindow):
+    error_seen = pyqtSignal(dict)
+
     def __init__(self, backend: Backend):
         super().__init__()
         self.backend = backend
@@ -313,6 +315,22 @@ class MainWindow(QMainWindow):
         if now - self._hot_since >= 60 and (self._hot_told is None or now - self._hot_told >= 900):
             self._hot_told = now
             self.notify("Your Surface is running hot", f"The CPU has been at {cpu:.0f} °C for over a minute.")
+
+    def listen_for_errors(self):
+        """Tell the person once when a new kind of error is recorded, from whichever thread it happened on."""
+        from .. import errorlog
+        self._error_told = 0.0
+        self.error_seen.connect(self._on_error)
+        errorlog.on_new = self.error_seen.emit
+
+    def _on_error(self, entry: dict):
+        now = time.monotonic()
+        if now - self._error_told < 600:               # at most one notice every ten minutes
+            return
+        self._error_told = now
+        self.notify("Something went wrong",
+                    f"{entry.get('source', 'The app')}: {entry.get('message', '')[:120]}. It was saved to the bug log "
+                    "(Software & Updates, Bug log).")
 
     def notify(self, title: str, text: str):
         if getattr(self, "tray", None):

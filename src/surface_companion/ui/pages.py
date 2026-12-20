@@ -14,7 +14,7 @@ from ..device import Device
 from ..pkg import community, distro as dist, installmedia, usbkit
 from .dialogs import ChangelogDialog, confirm, confirm_risk, notify
 from . import prefs
-from .. import changelog, handson as hands, updates
+from .. import changelog, errorlog, handson as hands, updates
 from ..hw import throttle
 from .widgets import (Banner, Card, ChoiceGroup, Pill, Row, SliderRow, Sparkline, Toggle, button, label, separator)
 
@@ -1738,6 +1738,20 @@ class SoftwarePage(Page):
         self.usb.add(self.usb_write)
         self.body.addWidget(self.usb)
 
+        self.bug = Card("Bug log")
+        self.bug.add(label("Every error the app runs into is written here, with your user name, computer name and home "
+                           "folder taken out. Nothing is sent anywhere: copy or save the report and attach it to a bug "
+                           "report yourself.", "muted"))
+        self.bug_status = label("", "muted")
+        self.bug.add(self.bug_status)
+        br = QHBoxLayout()
+        for text, fn in (("View", self.bug_view), ("Copy report", self.bug_copy), ("Save report…", self.bug_save),
+                         ("Clear", self.bug_clear)):
+            br.addWidget(button(text, on_click=fn))
+        br.addStretch(1)
+        self.bug.add_layout(br)
+        self.body.addWidget(self.bug)
+
         self.diag = self.adv(Card("Support"))
         self.diag.add(label("Collect a diagnostics bundle (device info, kernel messages, loaded drivers) to attach "
                             "to a bug report. Nothing is uploaded.", "muted"))
@@ -1932,6 +1946,7 @@ class SoftwarePage(Page):
         self.load_password()
         self.load_updates()
         self.load_kernels()
+        self.refresh_bug_status()
         self.b.call("get_software", ok=self.render, err=self.win.toast)
         if self.win.advanced:
             self.refresh_usb()
@@ -2055,6 +2070,50 @@ class SoftwarePage(Page):
             detail += "\n\nArch can't update single packages, so the whole system is updated."
         if confirm(self, "Install updates?", f"{len(pkgs)} package(s) will be updated.", detail, "Update"):
             self.win.run_job("Updating", "apply_updates", {"pkgs": pkgs}, lambda ok, m: self.check())
+
+    def _all_errors(self, done):
+        """Entries from this window and from the background service, oldest first, passed to `done`."""
+        mine = [dict(e, source=e.get("source", "?")) for e in errorlog.entries()]
+
+        def got(theirs):
+            done(sorted(mine + [e for e in (theirs or []) if isinstance(e, dict) and "t" in e], key=lambda e: e["t"]))
+        self.b.call("get_errors", ok=got, err=lambda m: got([]))
+
+    def refresh_bug_status(self):
+        def show(items):
+            s = errorlog.summary(items)
+            self.bug_status.setText("No errors recorded." if not s["count"] else
+                                    f"{s['count']} recorded ({s['errors']} errors, {s['count'] - s['errors']} handled "
+                                    f"problems). The latest was {time.strftime('%d %b %H:%M', time.localtime(s['last']))}.")
+        self._all_errors(show)
+
+    def bug_view(self):
+        self._all_errors(lambda items: ChangelogDialog(self, "Bug log", lambda: errorlog.render(items)).exec())
+
+    def bug_copy(self):
+        from PyQt6.QtWidgets import QApplication
+        self._all_errors(lambda items: (QApplication.clipboard().setText(self._report(items)),
+                                        self.win.toast("Report copied.")))
+
+    def _report(self, items) -> str:
+        from .. import __version__
+        head = f"Surface Companion {__version__}\n"
+        return head + errorlog.render(items)
+
+    def bug_save(self):
+        def save(items):
+            name, _ = QFileDialog.getSaveFileName(self, "Save report", str(Path.home() / "surface-companion-report.txt"),
+                                                  "Text (*.txt)")
+            if name:
+                Path(name).write_text(self._report(items))
+                self.win.toast(f"Saved {name}")
+        self._all_errors(save)
+
+    def bug_clear(self):
+        if confirm(self, "Clear the bug log?", "All recorded errors are deleted. You will be asked for your password.",
+                   "", "Clear", danger=True):
+            errorlog.clear()
+            self.b.call("clear_errors", ok=lambda _: self.refresh_bug_status(), err=lambda m: self.refresh_bug_status())
 
     def diagnostics(self):
         self.win.run_job("Diagnostics", "diagnostics", {},

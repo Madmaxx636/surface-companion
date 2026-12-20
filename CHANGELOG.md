@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- **CPU limit with Secure Boot on (Surface Book 2).** The fix needs a module signed with an enrolled key, and
+  before this it simply stopped when none existed, so the CPU stayed at 1.6-1.7 GHz. Applying it now makes a signing
+  key, queues it for enrolment and tells you the one-time step: restart, choose Enroll MOK on the blue screen, type the
+  password shown, then apply the fix again. The password hash is not kept on disk. The module source was also
+  compiled against the 7.3.9-1 and 7.3.9-2 Surface kernel headers to check that it builds.
+- **Bug log.** Every error the app runs into is now recorded, in a file for the window
+  (`~/.local/state/surface-companion/errors.log`) and one for the background and update services
+  (`/var/log/surface-companion/errors.log`). That covers errors nothing else caught (in the window, in worker
+  threads and in the services), failed jobs and updates, failed calls to the service, and fix checks that broke.
+  Software & Updates has a "Bug log" card: a count, View, Copy report, Save report and Clear. Your user name, computer
+  name and home folder are removed before anything is written. Nothing is sent anywhere. A first-time error shows one
+  notification (at most one every ten minutes), and the diagnostics bundle now includes the error log and the action
+  log.
+
 ## 0.15.6
 
 - **Wild OS (and other Debian bases) are recognised properly.** The package was checked to install and start on a

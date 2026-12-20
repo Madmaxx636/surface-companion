@@ -8,7 +8,7 @@ from PyQt6.QtCore import QObject, QTimer, pyqtSlot
 from PyQt6.QtDBus import QDBusConnection
 from PyQt6.QtWidgets import QApplication
 
-from .. import selfupdate
+from .. import errorlog, selfupdate
 from . import theme
 from .backend import Backend
 from .main import MainWindow
@@ -37,7 +37,9 @@ def main(argv=None) -> int:
     app.setDesktopFileName("surface-companion")
     app.setQuitOnLastWindowClosed(False)
     theme.apply(app)
+    errorlog.install_hooks("window")
     win = MainWindow(Backend(session_bus=a.session_bus))
+    win.listen_for_errors()
     if hasattr(app.styleHints(), "colorSchemeChanged"):
         app.styleHints().colorSchemeChanged.connect(lambda _: (theme.apply(app), win.restyle()))
     app.setQuitOnLastWindowClosed(win.tray is None)

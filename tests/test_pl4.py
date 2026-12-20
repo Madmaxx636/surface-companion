@@ -30,6 +30,7 @@ class Machine:
 
     def __init__(self, root, reg=FIRMWARE, sb="disabled", tools=True, enrolled=False):
         self.root, self.reg, self.sb, self.tools, self.enrolled = root, reg, sb, tools, enrolled
+        self.queued = False
         self.calls: list[list[str]] = []
         self.writes: list[int] = []
 
@@ -38,11 +39,15 @@ class Machine:
         out = lambda s="", rc=0, err="": subprocess.CompletedProcess(a, rc, s, err)  # noqa: E731
         if a[:2] == ["mokutil", "--sb-state"]:
             return out(f"SecureBoot {self.sb}\n")
+        if a[:2] == ["mokutil", "--list-new"]:
+            return out("[key 1]\nSubject: CN=Surface Companion module signing\n" if self.queued else "MokListRT is empty\n")
+        if a and a[0] == "mokutil" and a[1].startswith("--generate-hash"):
+            return out("$6$salt$hashvalue\n")
         if a[:2] == ["mokutil", "--test-key"]:
             return out("already enrolled\n" if self.enrolled else "not enrolled\n")
         if a[:2] == ["sh", "-c"] and "command -v" in a[2]:
             name = a[2].split()[-1]
-            have = name in ("mokutil", "modprobe") or (name in ("rdmsr", "wrmsr", "dkms") and self.tools)
+            have = name in ("mokutil", "modprobe", "openssl") or (name in ("rdmsr", "wrmsr", "dkms") and self.tools)
             return out(f"/usr/sbin/{name}\n" if have else "", 0 if have else 1)
         if a and a[0].endswith("rdmsr"):
             return out(f"{self.reg:x}\n")
@@ -66,6 +71,9 @@ class Machine:
             return
         if a[:2] == ["apt-get", "install"]:
             self.tools = True
+        if a and a[0] == "openssl":                         # makes the key and the certificate it was asked for
+            put(self.root, a[a.index("-keyout") + 1], "key")
+            put(self.root, a[a.index("-out") + 1], "cert")
         if a[:1] == ["modprobe"] and len(a) > 1 and a[1] == pl4.MOD_NAME:     # the module loads and reports itself
             limit = int(sysfs.read(pl4.MOD_OPTIONS).split("current_limit=")[1])
             put(self.root, f"{pl4.MOD_PARAMS}/current_limit", str(limit))
@@ -334,9 +342,31 @@ def test_the_module_is_not_built_without_an_enrolled_key(root, m):
     m.sb = "enabled"
     put(root, "/var/lib/dkms/mok.key", "k")
     put(root, "/var/lib/dkms/mok.pub", "c")                          # a key exists but the firmware doesn't know it
-    with pytest.raises(RuntimeError, match="no signing key that is enrolled"):
+    with pytest.raises(RuntimeError, match="One restart is needed"):
         pl4._mod_apply(ctx(), silent)
-    assert m.calls == [] and not (root / "usr/src").exists()
+    assert not (root / "usr/src").exists() and not [c for c in m.calls if c[0] in ("dkms", "modprobe")]
+
+
+def test_without_any_key_one_is_made_and_queued_for_the_blue_screen(root, m):
+    m.sb = "enabled"
+    with pytest.raises(RuntimeError, match="Enroll MOK.*password surface"):
+        pl4._mod_apply(ctx(), silent)
+    made = [c for c in m.calls if c[0] == "openssl"]
+    assert made and pl4.KEY_PRIV in made[0] and pl4.KEY_CERT in made[0]
+    imp = [c for c in m.calls if c[:2] == ["mokutil", "--import"]]
+    assert imp == [["mokutil", "--import", pl4.KEY_CERT, "--hash-file", pl4.KEY_HASH]]
+    assert not (root / "var/lib/surface-companion/mok-password-hash").exists()        # the hash isn't kept around
+    assert not [c for c in m.calls if c[0] == "dkms"]
+
+
+def test_a_key_already_waiting_for_enrolment_is_not_queued_twice(root, m):
+    m.sb, m.queued = "enabled", True
+    put(root, "/var/lib/dkms/mok.key", "k")
+    put(root, "/var/lib/dkms/mok.pub", "c")
+    with pytest.raises(RuntimeError, match="One restart is needed"):
+        pl4._mod_apply(ctx(), silent)
+    assert not [c for c in m.calls if c[:2] == ["mokutil", "--import"]] and not [c for c in m.calls if c[0] == "openssl"]
+    assert "waiting for that restart" in rows(ctx())["pl4-current-limit-module"]["note"]
 
 
 def test_the_module_needs_kernel_headers(root, m):

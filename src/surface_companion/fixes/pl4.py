@@ -493,18 +493,62 @@ def _mod_note(c: Ctx) -> str:
            "module (DKMS) that does the write itself. It must be signed with a key you have enrolled, the same kind "
            "of key the NVIDIA driver needs. Or turn Secure Boot off and use the plain option. " + SB_OFF_HOW]
     if not enrolled_key():
-        out.append("No enrolled signing key was found yet: install the NVIDIA driver from this app first (it sets one "
-                   "up), or enrol a DKMS key with mokutil.")
+        out.append("No enrolled signing key was found yet. Applying this makes one and asks you to restart once and "
+                   f"approve it on the blue key screen (password {KEY_PASSWORD}); then apply it again."
+                   + (" The key is waiting for that restart now." if _key_queued() else ""))
     return " ".join(out)
+
+
+KEY_PRIV, KEY_CERT = "/var/lib/dkms/mok.key", "/var/lib/dkms/mok.pub"     # where DKMS looks for its signing key
+KEY_PASSWORD = "surface"                  # typed once in the blue key-enrolment screen; the same one linux-surface uses
+KEY_NAME = "Surface Companion module signing"
+KEY_HASH = "/var/lib/surface-companion/mok-password-hash"
+
+
+def _key_queued() -> bool:
+    """True when our key is waiting to be enrolled at the next restart."""
+    return KEY_NAME in (sysfs.run(["mokutil", "--list-new"]).stdout or "") or \
+        "Surface Companion" in (sysfs.run(["mokutil", "--list-new"]).stdout or "")
+
+
+def prepare_signing_key(ctx: Ctx, log: Log) -> None:
+    """Make a module signing key where DKMS looks for one and queue it for enrolment. It only takes effect after a
+    restart and one visit to the firmware's blue key screen, so this ends by telling the person exactly that."""
+    if not _tool("mokutil"):
+        log("mokutil is missing; installing it")
+        _install(ctx, {"debian": ["mokutil"], "fedora": ["mokutil"], "arch": ["mokutil"]}, log)
+    if not _tool("openssl"):
+        _install(ctx, {"debian": ["openssl"], "fedora": ["openssl"], "arch": ["openssl"]}, log)
+    if not (sysfs.p(KEY_PRIV).exists() and sysfs.p(KEY_CERT).exists()):
+        sysfs.p(KEY_PRIV).parent.mkdir(parents=True, exist_ok=True)
+        sh(["openssl", "req", "-new", "-x509", "-newkey", "rsa:2048", "-keyout", KEY_PRIV, "-outform", "DER",
+            "-out", KEY_CERT, "-nodes", "-days", "36500", "-subj", f"/CN={KEY_NAME}/"], log)
+        sysfs.p(KEY_PRIV).chmod(0o600)
+        log(f"made a module signing key in {KEY_PRIV}")
+    if _key_queued():
+        log("the key is already waiting to be enrolled")
+    else:
+        made = sysfs.run(["mokutil", f"--generate-hash={KEY_PASSWORD}"])
+        if made.returncode or not (made.stdout or "").strip():
+            raise RuntimeError("Couldn't prepare the key password: " + ((made.stderr or "").strip() or "no output"))
+        sysfs.p(KEY_HASH).parent.mkdir(parents=True, exist_ok=True)
+        sysfs.p(KEY_HASH).write_text(made.stdout.strip() + "\n")
+        sysfs.p(KEY_HASH).chmod(0o600)
+        sh(["mokutil", "--import", KEY_CERT, "--hash-file", KEY_HASH], log)
+        sysfs.p(KEY_HASH).unlink(missing_ok=True)
+
+
+NEEDS_RESTART = ("One restart is needed first, because Secure Boot only trusts a module signed with a key you "
+                 "approve at start-up. The key is ready. Restart; a blue screen (“Perform MOK management”) appears: "
+                 f"choose Enroll MOK, then Continue, then Yes, and type the password {KEY_PASSWORD}. After that "
+                 "restart finishes, apply this fix again.")
 
 
 def _mod_apply(ctx: Ctx, log: Log) -> None:
     watts = watts_from(ctx.options)
     if blocked() and not enrolled_key():
-        raise RuntimeError("Secure Boot is on and no signing key that is enrolled in the firmware was found, so a "
-                           "module built now would be refused at load. Enrol a key first: installing the NVIDIA driver "
-                           "from this app does it (type the password it asks for, then restart and choose Enroll MOK), "
-                           "or run mokutil --import with your DKMS key.")
+        prepare_signing_key(ctx, log)
+        raise RuntimeError(NEEDS_RESTART)
     if not _tool("dkms"):
         log("dkms is missing; installing it")
         _install(ctx, {"debian": ["dkms"], "fedora": ["dkms"], "arch": ["dkms"]}, log)

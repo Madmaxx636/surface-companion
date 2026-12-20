@@ -6,6 +6,7 @@ import os
 import traceback
 from pathlib import Path
 
+from .. import errorlog
 from PyQt6.QtCore import QObject, QRunnable, QThreadPool, pyqtSignal, pyqtSlot
 from PyQt6.QtDBus import QDBus, QDBusConnection, QDBusMessage
 
@@ -34,6 +35,8 @@ class _Task(QRunnable):
         except Exception as e:  # noqa: BLE001 - surfaced to the UI
             if os.environ.get("SC_DEBUG"):
                 traceback.print_exc()
+            if not isinstance(e, (PermissionError, NoDaemon)):          # a cancelled password or a stopped service is not a bug
+                errorlog.record("window: call", exc=e, level="warning" if isinstance(e, RuntimeError) else "error")
             res, ok = str(e) or e.__class__.__name__, False
         try:
             self.disp.done.emit(self.tid, ok, res)

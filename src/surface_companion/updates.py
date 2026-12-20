@@ -16,7 +16,7 @@ import urllib.request
 from pathlib import Path
 from typing import Callable
 
-from . import __version__, automation, kernels, sysfs
+from . import __version__, automation, errorlog, kernels, sysfs
 from .hw import battery
 from .pkg import catalog, distro as dist, usbkit
 
@@ -249,6 +249,7 @@ def run(log: Log, family: str | None = None, now: Callable[[], float] = time.tim
         except Exception as e:  # noqa: BLE001 - one failing part must not stop the others
             log(f"{part}: {e}")
             errors.append(f"{part}: {e}")
+            errorlog.record(f"updates: {part}", exc=e, level="warning")
     s = load()                                 # settings may have changed while this ran
     result = {"t": int(now()), "updated": updated, "errors": errors, "warnings": warnings, "restart": restart_needed(family), "packages": names[:20],
               "new_kernel": next(iter(sorted(set(kernels.installed()) - kernels_before, key=kernels._key, reverse=True)), "")}

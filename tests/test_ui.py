@@ -796,3 +796,33 @@ def test_restart_steam_button_shows_only_while_setup_is_waiting_on_a_running_ste
         time.sleep(0.05)
     assert asked and started == [True] and toasts[-1] == "Steam is starting again."
     page.hide()
+
+
+def test_bug_log_card_summarises_views_copies_and_clears(monkeypatch, tmp_path):
+    import types
+    app = _app()  # noqa: F841
+    from surface_companion import errorlog
+    from surface_companion.ui import pages
+    errorlog.record("window: test", "something small", level="warning")
+    errorlog.record("window: test", exc=ValueError("a real one"))
+    sent = []
+
+    def call(action, args=None, ok=None, err=None):
+        sent.append(action)
+        if action == "get_errors" and ok:
+            ok([{"t": 1, "level": "error", "source": "daemon: job", "message": "boom", "trace": ""}])
+        elif ok:
+            ok(None)
+    toasts = []
+    win = types.SimpleNamespace(backend=types.SimpleNamespace(call=call), toast=toasts.append, goto=lambda k: None,
+                                register=lambda *a, **k: None, refresh=lambda: None, advanced=False)
+    page = pages.SoftwarePage(win)
+    page.refresh_bug_status()
+    assert "3 recorded (2 errors, 1 handled" in page.bug_status.text()       # this window's two plus the service's one
+    page.bug_copy()
+    from PyQt6.QtWidgets import QApplication
+    text = QApplication.clipboard().text()
+    assert "daemon: job: boom" in text and "a real one" in text and toasts[-1] == "Report copied."
+    monkeypatch.setattr(pages, "confirm", lambda *a, **k: True)
+    page.bug_clear()
+    assert errorlog.entries() == [] and "clear_errors" in sent
