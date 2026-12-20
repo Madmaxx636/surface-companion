@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.0
 
 - **CPU limit with Secure Boot on (Surface Book 2).** The fix needs a module signed with an enrolled key, and
   before this it simply stopped when none existed, so the CPU stayed at 1.6-1.7 GHz. Applying it now makes a signing
