@@ -13,7 +13,7 @@ from .. import sysfs
 from ..device import REBOOT_PCI_MODELS, MARVELL_MODELS, INTEL_12TH, PINCTRL_ICELAKE, PINCTRL_TIGERLAKE
 from ..hw import bluetooth, camera as hwcamera, sleep as _sleep, wireless
 from ..pkg import planner as _planner
-from . import baseset, steam, dgpu, general, memory, models, pl4, touchpad, virtualcam
+from . import baseset, steam, dgpu, general, memory, models, pl4, virtualcam
 from . import bootloader
 from .base import Ctx, Fix, Log, is_managed, remove_managed, sh, write_managed
 
@@ -599,6 +599,19 @@ def _pci_revert(ctx: Ctx, log: Log) -> None:
     bootloader.remove("reboot=pci", log)
 
 
+def _has_touchpad() -> bool:
+    return "touchpad" in (sysfs.read("/proc/bus/input/devices", "") or "").lower()
+
+
+_TP = models.quirk_fix("touchpad-pressure", """
+[Surface Companion touchpad pressure]
+MatchName=*Microsoft Surface*Touchpad*
+MatchUdevType=touchpad
+AttrPressureRange=10:6
+AttrPalmPressureThreshold=500
+""")
+
+
 # ------------------------------------------------------------------ GNOME right click (user scope)
 
 TOUCHPAD = ["org.gnome.desktop.peripherals.touchpad", "click-method"]
@@ -943,13 +956,14 @@ def build() -> list[Fix]:
             "Input", WIKI + "Known-Issues-and-FAQ", "optional", scope="user",
             applies=lambda c: surface(c) and _gnome(c),
             detect=_gnome_detect, apply=_gnome_apply, revert=_gnome_revert),
-        Fix("kde-touchpad", "Clicks lost or turning into right-clicks on the touchpad (KDE)",
-            "Uses the bottom-right corner of the touchpad as the right button and turns on tap to click, the way "
-            "Windows does, instead of counting fingers. A resting thumb or palm then can't turn a press into a "
-            "right-click or lose it. Applies at once; undo puts your earlier settings back.",
-            "Input", WIKI + "Known-Issues-and-FAQ", "optional", scope="user",
-            applies=lambda c: surface(c) and touchpad.applies(c),
-            detect=touchpad.detect, apply=touchpad.apply, revert=touchpad.revert),
+        Fix("touchpad-pressure", "Touchpad misses touches, or ignores a touch while you press (libinput)",
+            "Tells libinput to treat lighter contact as a touch and to stop reading a firm press as a palm, for every "
+            "Surface touchpad. A press is then no longer dropped because the finger pressing it looked like a palm. "
+            "Adds a block to /etc/libinput/local-overrides.quirks; log out and back in afterwards. "
+            "Untested on hardware: the values are a starting point, so say if it helps or makes palms register.",
+            "Input", "https://wayland.freedesktop.org/libinput/doc/latest/device-quirks.html", "optional",
+            applies=lambda c: surface(c) and not c.dev.model_in(models.SLS1) and _has_touchpad(),
+            detect=_TP[0], apply=_TP[1], revert=_TP[2]),
         Fix("thermald-config", "CPU throttles hard when hot",
             "Installs the linux-surface thermald configuration written for this model, so the CPU slows gently "
             "before the hardware slows it hard.",

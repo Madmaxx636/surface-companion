@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.19.4
+
+- **Touchpad click change from 0.19.3 removed.** Switching KDE to corner right-click and tap to click did not address
+  presses that are heard but ignored, and it was hard to find and turn off. The app puts your earlier touchpad
+  settings back once, the next time it starts.
+- **New optional fix for touchpads that miss touches.** "Touchpad misses touches, or ignores a touch while you press"
+  tells libinput to accept lighter contact and to stop reading a firm press as a palm, on every Surface touchpad. It
+  is untested on hardware.
+- **Surface Book: the NVIDIA GPU that is on the bus but has no driver.** "nvidia-smi says: No devices found. Kernel
+  driver in use: none" means the chip is there and the NVIDIA module is loaded, but nothing drives the chip (what a GPU
+  that returned after the module was loaded looks like). "Look for the GPU again" (and the automatic look after the
+  base is put back) now wakes the chip, asks the NVIDIA driver to take it, and if that fails takes the idle chip off
+  the PCI bus and lets the bus find it again, then reports the kernel's own lines if it still won't work. The card
+  also shows in this state, not only when the chip is missing, and the driver check explains it in words.
+
 ## 0.19.3
 
 - **Fewer lost clicks.** The Home page threw away and rebuilt its banners and its "Review" buttons every 2.5 seconds, so

@@ -941,38 +941,39 @@ def test_the_windows_like_fixes_apply_by_themselves_only_where_they_belong(root,
         assert "pl4-current-limit" not in r and "nvidia-sleep-hooks" not in r, model
 
 
-# ---------------------------------------------------------------- KDE touchpad clicks
+# ---------------------------------------------------------------- KDE touchpad clicks (removed again)
 
-PADS = ('I: Bus=0018 Vendor=045e Product=09af Version=0100\nN: Name="Microsoft Surface 045E:09AF Touchpad"\n'
-        'H: Handlers=mouse2 event7\n\nI: Bus=0011 Vendor=0001 Product=0001 Version=ab41\nN: Name="AT Keyboard"\n'
-        'H: Handlers=sysrq kbd event3\n')
-
-
-def test_kde_touchpad_fix_sets_areas_and_tap_and_puts_the_old_values_back(root, monkeypatch, tmp_path):
-    import subprocess
+def test_the_old_kde_touchpad_change_is_put_back_once(root, monkeypatch, tmp_path):
+    import json
     from surface_companion.fixes import touchpad
-    put(root, "/proc/bus/input/devices", PADS)
+    pad = ('I: Bus=0018 Vendor=045e Product=09af Version=0100\nN: Name="Microsoft Surface 045E:09AF Touchpad"\n'
+           'H: Handlers=mouse2 event7\n')
+    put(root, "/proc/bus/input/devices", pad)
     monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    store = {"ClickMethod": "2", "TapToClick": "false"}
-    calls = []
-
-    def run(argv, **k):
-        calls.append(list(argv))
-        if argv[0] == "kwriteconfig6":
-            store[argv[argv.index("--key") + 1]] = argv[-1]
-        if argv[0] == "kreadconfig6":
-            return subprocess.CompletedProcess(argv, 0, store.get(argv[argv.index("--key") + 1], "") + "\n", "")
-        return subprocess.CompletedProcess(argv, 0, "", "")
-    monkeypatch.setattr(sysfs, "run", run)
     monkeypatch.setattr(sysfs, "have", lambda c: True)
-    ctx = Ctx(device.Device(vendor="Microsoft Corporation", model="Surface Laptop 3", family="laptop",
-                            cpu_vendor="intel", is_surface=True), dist.Distro(id="ubuntu", family="debian"))
-    assert touchpad.pads() == [{"name": "Microsoft Surface 045E:09AF Touchpad", "vendor": 1118, "product": 2479,
-                                "event": "event7"}]
-    assert touchpad.applies(ctx) and touchpad.detect(ctx) == "available"
-    touchpad.apply(ctx, lambda m: None)
-    assert touchpad.detect(ctx) == "applied"
-    assert any(c[:2] == ["busctl", "--user"] and "clickMethodAreas" in c and "event7" in c[4] for c in calls)
-    touchpad.revert(ctx, lambda m: None)
-    assert store == {"ClickMethod": "2", "TapToClick": "false"} and touchpad.detect(ctx) == "available"
+    writes = []
+    monkeypatch.setattr(sysfs, "run", lambda argv, **k: writes.append(list(argv)) or subprocess.CompletedProcess(argv, 0, "", ""))
+    assert touchpad.restore() is False                                       # nothing to undo
+    memo = tmp_path / "surface-companion/touchpad-before.json"
+    memo.parent.mkdir(parents=True)
+    memo.write_text(json.dumps({"Microsoft Surface 045E:09AF Touchpad": {"ClickMethod": "2", "TapToClick": "false"}}))
+    assert touchpad.restore() is True and not memo.exists()
+    assert ["kwriteconfig6"] == [w for w in writes if w[0] == "kwriteconfig6"][0][:1]
+    assert any(w[0] == "kwriteconfig6" and w[-1] == "2" for w in writes)
+    assert touchpad.restore() is False
+
+
+def test_touchpad_pressure_quirk_is_optional_added_and_removed_cleanly(root):
+    put(root, "/proc/bus/input/devices", 'N: Name="Microsoft Surface 045E:09AF Touchpad"\n')
+    c = Ctx(mkdev("Surface Laptop 3"), mkdistro("ubuntu", "debian"))
+    row = next(r for r in evaluate(c) if r["id"] == "touchpad-pressure")
+    assert row["level"] == "optional" and row["status"] == "available"
+    fx = next(f for f in catalog.build() if f.id == "touchpad-pressure")
+    fx.apply(c, lambda m: None)
+    assert "AttrPalmPressureThreshold=500" in (root / "etc/libinput/local-overrides.quirks").read_text()
+    assert fx.detect(c) == "applied"
+    fx.revert(c, lambda m: None)
+    assert fx.detect(c) == "available"
+    sls = Ctx(mkdev("Surface Laptop Studio"), mkdistro("ubuntu", "debian"))
+    assert "touchpad-pressure" not in [r["id"] for r in evaluate(sls)]

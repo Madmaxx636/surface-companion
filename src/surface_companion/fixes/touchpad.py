@@ -1,10 +1,7 @@
-"""Touchpad clicks the way Windows does them, on KDE Plasma (per user).
+"""Puts back the touchpad click settings that release 0.19.3 changed on KDE.
 
-Windows presses a click anywhere on the pad, makes the bottom-right corner the right button, taps to click, and
-never turns a resting thumb into a right-click. KDE's "two-finger click" method counts every contact on the pad, so a
-thumb or palm that touches while you press turns the click into a right-click or, when the contact is judged a
-palm, into nothing. This sets the corner-area method and tap to click for each touchpad, and applies it to the
-running session so no restart is needed. The earlier values are kept so undoing it puts them back.
+That release switched KDE touchpads to corner right-click and tap to click, and remembered the earlier values. The
+fix was removed again, so this restores those values once, for anyone who had it applied, and forgets them.
 """
 from __future__ import annotations
 
@@ -17,9 +14,7 @@ from .. import sysfs
 from .base import Ctx, Log
 
 RC = "kcminputrc"
-AREAS = "1"            # libinput's click-method bit values: 1 = button areas, 2 = clickfinger
-WANTED = {"ClickMethod": AREAS, "TapToClick": "true"}
-DEFAULTS = {"ClickMethod": "2", "TapToClick": "false"}
+KEYS = ("ClickMethod", "TapToClick")
 
 
 def _kde() -> bool:
@@ -66,42 +61,22 @@ def _memo() -> Path:
     return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "surface-companion/touchpad-before.json"
 
 
-def applies(c: Ctx) -> bool:
-    return _kde() and bool(pads())
-
-
-def detect(c: Ctx) -> str:
-    for pad in pads():
-        if any(_read(pad, k) != v for k, v in WANTED.items()):
-            return "available"
-    return "applied"
-
-
-def _set(pad: dict, vals: dict, log: Log) -> None:
-    for k, v in vals.items():
-        _write(pad, k, v)
-    _live(pad, "clickMethodAreas" if vals["ClickMethod"] == AREAS else "clickMethodClickfinger", True, log)
-    _live(pad, "tapToClick", vals["TapToClick"] == "true", log)
-
-
-def apply(c: Ctx, log: Log) -> None:
-    before = {}
-    for pad in pads():
-        before[pad["name"]] = {k: _read(pad, k) for k in WANTED}
-        _set(pad, WANTED, log)
+def restore(log=lambda m: None) -> bool:
+    """Undo what 0.19.3 did, once. False when there is nothing to undo."""
     m = _memo()
-    if not m.exists():                                     # keep the very first values, not a second apply's
-        m.parent.mkdir(parents=True, exist_ok=True)
-        m.write_text(json.dumps(before))
-    log("Clicks use the bottom-right corner for right-click, and tapping clicks.")
-
-
-def revert(c: Ctx, log: Log) -> None:
     try:
-        before = json.loads(_memo().read_text())
+        before = json.loads(m.read_text())
     except (OSError, ValueError):
-        before = {}
-    for pad in pads():
-        old = before.get(pad["name"]) or {}
-        _set(pad, {k: old.get(k) or DEFAULTS[k] for k in WANTED}, log)
-    _memo().unlink(missing_ok=True)
+        return False
+    if _kde():
+        for pad in pads():
+            old = before.get(pad["name"]) or {}
+            for k in KEYS:
+                if old.get(k):
+                    _write(pad, k, old[k])
+            if old.get("ClickMethod"):
+                _live(pad, "clickMethodAreas" if old["ClickMethod"] == "1" else "clickMethodClickfinger", True, log)
+            if old.get("TapToClick"):
+                _live(pad, "tapToClick", old["TapToClick"] == "true", log)
+    m.unlink(missing_ok=True)
+    return True

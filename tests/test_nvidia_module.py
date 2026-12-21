@@ -96,3 +96,10 @@ def test_driver_check_names_a_missing_module_and_a_failed_dkms_build(monkeypatch
 def test_driver_check_says_restart_for_a_version_mismatch(monkeypatch):
     _why_run(monkeypatch)
     assert "Restart" in steam._why("Failed to initialize NVML: Driver/library version mismatch")
+
+
+def test_driver_check_explains_a_loaded_module_with_nothing_bound(monkeypatch, root):
+    _why_run(monkeypatch, log="NVRM: GPU 0000:02:00.0 is already bound to nouveau\n")
+    put(root, "/proc/modules", "nvidia 1 0 - Live 0x0\n")
+    out = steam._why("No devices found.", True)
+    assert "nothing is using the GPU" in out and "Look for the GPU again" in out and "NVRM" in out

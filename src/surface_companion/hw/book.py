@@ -169,6 +169,43 @@ def _evidence() -> list[str]:
     return lines
 
 
+def _bind_dgpu(g: dict, log, sleep) -> dict:
+    """The chip is on the bus and the NVIDIA module is loaded, but nothing drives the chip (nvidia-smi: "No devices
+    found"). That is what a GPU that came back after the module was already loaded looks like. Wake it, ask the NVIDIA
+    driver to take it, and if it still will not, take the idle chip off the bus and let the bus find it again."""
+    addr = g["address"]
+    dev = f"/sys/bus/pci/devices/{addr}"
+    err = ""
+    log("the GPU is there and the nvidia module is loaded, but nothing drives the GPU: waking it and binding the driver")
+    try:
+        sysfs.write(f"{dev}/power/control", "on")
+    except OSError:
+        pass
+    sleep(1)
+    try:
+        sysfs.write("/sys/bus/pci/drivers/nvidia/bind", addr)
+    except OSError as e:
+        err = str(e)
+    sleep(1)
+    g = dgpu() or g
+    if g["driver"]:
+        return {"result": "loaded", "message": f"The GPU had no driver. It now uses {g['driver']}."}
+    log("it would not bind: taking the idle GPU off the bus and asking the bus to find it again")
+    try:
+        sysfs.write(f"{dev}/remove", 1)
+        sleep(1)
+        sysfs.write(PCI_RESCAN, 1)
+    except OSError as e:
+        err = err or str(e)
+    sleep(3)
+    g = dgpu()
+    if g and g["driver"]:
+        return {"result": "rescued", "message": f"The GPU was taken off the bus and found again. It now uses {g['driver']}."}
+    return {"result": "present", "message": "The GPU is on the PCI bus but the NVIDIA driver will not take it" +
+            (f" ({err})" if err else "") + ". Restarting is the reliable way to bring it back.\n" +
+            "\n".join(_evidence())}
+
+
 def rescan_dgpu(log=lambda line: None, sleep=time.sleep, settle: float = 0.0) -> dict:
     """Make the NVIDIA GPU show up again after the keyboard base was re-attached.
 
@@ -188,6 +225,8 @@ def rescan_dgpu(log=lambda line: None, sleep=time.sleep, settle: float = 0.0) ->
             g = dgpu()
             if g and g["driver"]:
                 return {"result": "loaded", "message": f"The GPU was there without a driver. It now uses {g['driver']}."}
+        elif g["driver"] is None and sysfs.p("/sys/module/nvidia").exists():
+            return _bind_dgpu(g, log, sleep)
         return {"result": "present", "message": "The GPU is already on the PCI bus" +
                 (f" with the {g['driver']} driver." if g["driver"] else " but has no driver loaded.")}
     log("the GPU is not on the PCI bus: asking the bus to look again")

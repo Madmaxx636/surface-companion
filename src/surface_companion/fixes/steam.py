@@ -206,10 +206,10 @@ def check_driver() -> str:
     info = sysfs.run(["lspci", "-k", "-s", g["address"]]).stdout
     used = re.search(r"Kernel driver in use:\s*(\S+)", info)
     return (f"nvidia-smi says: {said[0] if said else 'nothing'}. Kernel driver in use: "
-            f"{used.group(1) if used else 'none'}." + _why(" ".join(said)))
+            f"{used.group(1) if used else 'none'}." + _why(" ".join(said), used is None))
 
 
-def _why(smi_said: str) -> str:
+def _why(smi_said: str, unbound: bool = False) -> str:
     """The most likely reason, in words, from the kernel module state and the kernel log. Empty when unsure."""
     release = os.uname().release
     log = sysfs.run(["journalctl", "-k", "-b", "--no-pager", "-n", "3000"], timeout=20).stdout or ""
@@ -237,6 +237,12 @@ def _why(smi_said: str) -> str:
         err = next((ln for ln in reversed(lines) if re.search(r"fail|error|unable|probe|RmInit", ln, re.I)), "")
         return (" Likely cause: the module exists but did not load." + (f" Kernel log: {err.split(']', 1)[-1].strip()}"
                                                                          if err else ""))
+    if unbound:
+        err = next((ln for ln in reversed(lines) if re.search(r"NVRM|probe|fail|error|fallen|D3cold", ln, re.I)), "")
+        return (" Likely cause: the NVIDIA module is loaded but nothing is using the GPU. That is what a GPU looks "
+                "like when it came back (after the screen was detached and put back, or from sleep) after the module "
+                "was already loaded. On the Surface Book page, “Look for the GPU again” wakes it and binds the driver; "
+                "a restart also fixes it." + (f" Kernel log: {err.split(']', 1)[-1].strip()}" if err else ""))
     return ""
 
 

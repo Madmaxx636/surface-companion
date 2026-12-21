@@ -262,6 +262,8 @@ class MainWindow(QMainWindow):
             from ..fixes import auto
             from ..fixes.base import Ctx
             from ..pkg import distro as dist_mod
+            from ..fixes import touchpad
+            touchpad.restore()                         # 0.19.3's touchpad click change was removed; undo it once
             return auto.run_user(Ctx(device_mod.detect(), dist_mod.detect()), lambda line: None)
         self.backend.run_local(run_user, ok=lambda ev: self._report_autofix(ev or [], user=True), err=lambda m: None)
         self.check_autofix()

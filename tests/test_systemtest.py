@@ -441,3 +441,43 @@ def test_the_base_state_counts_a_low_clipboard_battery_as_attached(root, monkeyp
     from surface_companion.hw import book
     assert book._attached(0x0001) is True and book._attached(0x1001) is True       # attached; attached but detach not feasible
     assert book._attached(0x0000) is False and book._attached(0x2002) is None
+
+
+def test_a_gpu_with_the_module_loaded_but_no_driver_is_woken_and_bound(root, monkeypatch):
+    from conftest import put as _put
+    from surface_companion.hw import book
+    gpu_world(root)
+    d = "/sys/bus/pci/devices/0000:02:00.0"
+    _put(root, d + "/power/control", "auto")
+    _put(root, "/sys/module/nvidia/initstate", "live")
+    _put(root, "/sys/bus/pci/drivers/nvidia/bind", "")
+    monkeypatch.setattr(book, "state", lambda: {"dtx": True, "base_attached": True})
+    real = book.sysfs.write
+
+    def write(path, value):
+        real(path, value)
+        if str(path).endswith("drivers/nvidia/bind"):                  # the driver takes the chip
+            (root / "sys/bus/pci/drivers/nvidia").mkdir(parents=True, exist_ok=True)
+            link = root / ("sys/bus/pci/devices/0000:02:00.0/driver")
+            link.symlink_to(root / "sys/bus/pci/drivers/nvidia")
+    monkeypatch.setattr(book.sysfs, "write", write)
+    r = book.rescan_dgpu(sleep=lambda s: None)
+    assert r["result"] == "loaded"
+    assert (root / ("sys/bus/pci/devices/0000:02:00.0/power/control")).read_text() == "on"
+    assert (root / "sys/bus/pci/drivers/nvidia/bind").read_text() == "0000:02:00.0"
+
+
+def test_a_gpu_that_will_not_bind_is_taken_off_the_bus_and_found_again_or_reported(root, monkeypatch):
+    from conftest import put as _put
+    from surface_companion.hw import book
+    gpu_world(root)
+    _put(root, "/sys/module/nvidia/initstate", "live")
+    _put(root, "/sys/bus/pci/devices/0000:02:00.0/remove", "")
+    _put(root, "/sys/bus/pci/rescan", "")
+    monkeypatch.setattr(book, "state", lambda: {"dtx": True, "base_attached": True})
+    monkeypatch.setattr(book, "_evidence", lambda: ["lspci: x"])
+    logs = []
+    r = book.rescan_dgpu(logs.append, sleep=lambda s: None)
+    assert r["result"] == "present" and "will not take it" in r["message"] and "lspci: x" in r["message"]
+    assert (root / "sys/bus/pci/devices/0000:02:00.0/remove").read_text() == "1"
+    assert (root / "sys/bus/pci/rescan").read_text() == "1"
