@@ -478,6 +478,15 @@ def build(settings: Settings) -> dict[str, Action]:
             raise ValueError("Only fixes the app can apply can be kept applied")
         autofix.set_keep(autofix.system_state_path(), f.id, bool(a["keep"]))
 
+    def app_update_status(a):
+        return updates.app_status(get_distro().family)
+
+    def install_app_update(a):
+        if get_distro().family != "debian":
+            raise ValueError("Installing the app from here works on Ubuntu, Kubuntu and Debian. Download the release instead.")
+        sysfs.run(["systemd-run", "--no-block", "--unit=surface-companion-app-update", "--collect",
+                   "/usr/bin/surface-companiond", "--update-app"], timeout=20)
+
     def retry_fix(a):
         autofix.clear_failure(autofix.system_state_path(), str(a["id"]))
 
@@ -621,6 +630,8 @@ def build(settings: Settings) -> dict[str, Action]:
         "set_throttle": Action(POLKIT_CONTROL, lambda a: throttle.configure(a["source"], a["setting"])),
         "get_updates": Action(POLKIT_READ, lambda a: updates.load()),
         "get_about": Action(POLKIT_READ, get_about),
+        "app_update_status": Action(POLKIT_READ, app_update_status),
+        "install_app_update": Action(POLKIT_ADMIN, install_app_update),
         "get_errors": Action(POLKIT_READ, lambda a: errorlog.entries()),
         "clear_errors": Action(POLKIT_ADMIN, lambda a: errorlog.clear()),
         "get_kernels": Action(POLKIT_READ, lambda a: kernels.state()),

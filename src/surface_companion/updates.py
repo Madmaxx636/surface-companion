@@ -197,6 +197,24 @@ def _version(text: str) -> tuple:
     return tuple(int(x) for x in re.findall(r"\d+", text)[:3])
 
 
+_app_cache: tuple[float, str] | None = None
+
+
+def app_status(family: str, opener=urllib.request.urlopen, now: Callable[[], float] = time.time) -> dict:
+    """Is a newer release than this one published? Looked up at most once an hour; never raises."""
+    global _app_cache
+    out = {"current": __version__, "latest": "", "available": False, "installable": family == "debian", "error": ""}
+    try:
+        if not _app_cache or now() - _app_cache[0] > 3600:
+            with opener(usbkit.RELEASE_API, timeout=15) as r:
+                _app_cache = (now(), json.loads(r.read().decode()).get("tag_name", "").lstrip("v"))
+        out["latest"] = _app_cache[1]
+        out["available"] = bool(out["latest"]) and _version(out["latest"]) > _version(__version__)
+    except Exception as e:  # noqa: BLE001 - offline is normal
+        out["error"] = str(e)
+    return out
+
+
 def update_app(family: str, log: Log, opener=urllib.request.urlopen) -> str | None:
     """Install a newer release's .deb, after checking it against the checksum published with it."""
     if family != "debian":

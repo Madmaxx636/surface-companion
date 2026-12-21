@@ -865,9 +865,12 @@ def test_about_page_shows_versions_fixes_and_flags_an_old_service():
                                                                            "secure_boot": "enabled"},
                                 "components": [{"title": "Surface kernel", "installed": "7.3.9-2", "installable": True},
                                                {"title": "Unused", "installed": None, "installable": False}]},
-               "get_errors": []}
+               "get_errors": [],
+               "app_update_status": {"current": __version__, "latest": "99.0.0", "available": True, "installable": True}}
+    sent = []
 
     def call(action, args=None, ok=None, err=None):
+        sent.append(action)
         if ok:
             ok(replies.get(action))
     win = types.SimpleNamespace(backend=types.SimpleNamespace(call=call), toast=lambda m: None, goto=lambda k: None,
@@ -875,6 +878,12 @@ def test_about_page_shows_versions_fixes_and_flags_an_old_service():
                                 state={"device": {"model": "Surface Book 2"}})
     page = pages.AboutPage(win)
     page.on_show()
+    assert not page.newer.isHidden() and "99.0.0" in page.newer.text.text()
+    page.install_update()
+    assert "install_app_update" in sent and not page.newer_btn.isEnabled()
+    replies["app_update_status"] = {"current": __version__, "latest": __version__, "available": False, "installable": True}
+    page.on_show()
+    assert page.newer.isHidden()
     assert not page.mismatch.isHidden() and "0.0.1" in page.mismatch.text.text() and __version__ in page.mismatch.text.text()
     assert "2 fixes apply" in page.fix_summary.text() and "1 in place" in page.fix_summary.text()
     text = page.version_text()

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.17.1
+
+- **"Update available" banner on the About page.** The app now checks GitHub for a newer release (at most once an
+  hour) whether or not automatic updates are on. When one exists, the About page shows a banner with an **Update now**
+  button that downloads the release, checks it against its published checksum and installs it (Ubuntu, Kubuntu and
+  Debian). On other systems the banner points to the download page. Before this, a switched-off automatic-updates
+  setting meant you never heard about new versions.
+
 ## 0.17.0
 
 - **About page.** A new About entry in the sidebar shows the app and background-service versions (and warns when

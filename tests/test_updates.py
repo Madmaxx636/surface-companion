@@ -147,3 +147,19 @@ def test_notification_names_the_packages():
          "packages": ["linux-image-surface", "iptsd", "libwacom-surface", "surface-control", "x"]}
     title, text = updates.describe(r)
     assert "linux-image-surface, iptsd, libwacom-surface and 2 more" in text
+
+
+def test_app_status_says_when_a_newer_release_exists_and_survives_being_offline(monkeypatch):
+    from surface_companion import __version__
+    release = lambda tag: (lambda url, timeout=0: io.BytesIO(('{"tag_name": "%s"}' % tag).encode()))
+    monkeypatch.setattr(updates, "_app_cache", None)
+    assert updates.app_status("debian", release("v99.0.0"))["available"] is True
+    monkeypatch.setattr(updates, "_app_cache", None)
+    st = updates.app_status("debian", release("v" + __version__))
+    assert st["available"] is False and st["latest"] == __version__
+    monkeypatch.setattr(updates, "_app_cache", None)
+
+    def offline(*a, **k):
+        raise OSError("no network")
+    st = updates.app_status("fedora", offline)
+    assert st["available"] is False and "no network" in st["error"] and st["installable"] is False

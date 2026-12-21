@@ -31,7 +31,8 @@ def _cache_path() -> Path:
 
 def app_file() -> Path | None:
     here = Path(__file__).resolve()
-    for p in (Path("/usr/share/doc/surface-companion/CHANGELOG.md"), here.parents[2] / "CHANGELOG.md"):
+    # a source checkout reads its own file first, so it never shows an older installed copy's history
+    for p in (here.parents[2] / "CHANGELOG.md", Path("/usr/share/doc/surface-companion/CHANGELOG.md")):
         if p.is_file():
             return p
     return None

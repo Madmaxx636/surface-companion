@@ -2109,6 +2109,10 @@ class AboutPage(Page):
     subtitle = "Which versions are running, what is installed, and the log of anything that went wrong."
 
     def build(self):
+        self.newer_btn = button("Update now", "primary", on_click=self.install_update)
+        self.newer = Banner("", "accent", [self.newer_btn])
+        self.newer.hide()
+        self.body.addWidget(self.newer)
         self.mismatch = Banner("", "warn")
         self.mismatch.hide()
         self.body.addWidget(self.mismatch)
@@ -2173,9 +2177,34 @@ class AboutPage(Page):
         from .. import __version__
         self.info = {"app": __version__}
         self._fill(self.app_rows, [("App version", __version__), ("Background service", "checking…")])
+        self.newer.hide()
+        self.b.call("app_update_status", ok=self._got_newer, err=lambda m: None)
         self.b.call("get_about", ok=self._got_about, err=lambda m: None)
         self.b.call("get_software", ok=self._got_software, err=lambda m: None)
         self.refresh_bug_status()
+
+    def _got_newer(self, d: dict):
+        if not isinstance(d, dict) or not d.get("available"):
+            self.newer.hide()
+            return
+        if d.get("installable"):
+            self.newer.set_text(f"Surface Companion {d['latest']} is available (you have {d['current']}).")
+            self.newer_btn.setEnabled(True)
+            self.newer_btn.show()
+        else:
+            self.newer.set_text(f"Surface Companion {d['latest']} is available (you have {d['current']}). "
+                                "Download it from https://github.com/Madmaxx636/surface-companion/releases")
+            self.newer_btn.hide()
+        self.newer.show()
+
+    def install_update(self):
+        self.newer_btn.setEnabled(False)
+
+        def started(_):
+            self.newer.set_text("Installing the new version. The window closes its service for a moment; reopen the app "
+                                "when it has finished.")
+        self.b.call("install_app_update", ok=started,
+                    err=lambda m: (self.newer_btn.setEnabled(True), self.win.toast(f"Could not start the update: {m}")))
 
     def _got_about(self, d: dict):
         from .. import __version__

@@ -214,8 +214,22 @@ def main(argv=None):
                     help="warn when the NVIDIA GPU disconnects (run by surface-companion-watch.service)")
     ap.add_argument("--update", action="store_true",
                     help="install updates once if turned on, then exit (run by surface-companion-update.service)")
+    ap.add_argument("--update-app", action="store_true",
+                    help="install the newest Surface Companion release now, whatever the automatic-update setting")
     a = ap.parse_args(argv)
     errorlog.install_hooks("daemon")
+    if a.update_app:
+        from .. import updates
+        from ..fixes import auto
+        from ..pkg import distro
+        auto.wait_for_package_manager()
+        try:
+            updates.update_app(distro.detect().family, lambda line: print(line, flush=True))
+        except Exception as e:  # noqa: BLE001
+            errorlog.record("updates: app", exc=e, level="warning")
+            print(f"update failed: {e}", flush=True)
+            return 1
+        return 0
     if a.watch:
         from .. import watcher
         return watcher.run()
