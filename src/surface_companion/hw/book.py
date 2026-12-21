@@ -50,6 +50,17 @@ def dgpu() -> dict | None:
     return None
 
 
+BASE_DETACHED, BASE_ATTACHED, DETACH_NOT_FEASIBLE = 0x0000, 0x0001, 0x1001
+
+
+def _attached(code: int) -> bool | None:
+    """From the DTX base state. "Detach not feasible" still means a base is there (the clipboard battery is too low to
+    let go of it); the older reading treated that as no base. Codes the kernel has not defined are unknown."""
+    if code in (BASE_ATTACHED, DETACH_NOT_FEASIBLE):
+        return True
+    return False if code == BASE_DETACHED else None
+
+
 def state() -> dict:
     if not sysfs.p(DTX).exists():
         return {"dtx": False, "dgpu": dgpu()}
@@ -61,7 +72,7 @@ def state() -> dict:
             out["latch"] = _LATCH.get(_read_u16(fd, GET_LATCH_STATUS))
             buf = bytearray(4)
             fcntl.ioctl(fd, GET_BASE_INFO, buf, True)
-            out["base_attached"] = struct.unpack("<HH", buf)[0] == 1   # SDTX_BASE_ATTACHED
+            out["base_attached"] = _attached(struct.unpack("<HH", buf)[0])
         finally:
             os.close(fd)
     except OSError as e:

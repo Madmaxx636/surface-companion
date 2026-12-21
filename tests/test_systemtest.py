@@ -435,3 +435,9 @@ def test_rescan_action_is_a_job_that_needs_control_permission(root):
     from surface_companion import actions
     a = actions.build(actions.Settings(path=root / "s.json"))["rescan_dgpu"]
     assert a.job and a.polkit == actions.POLKIT_CONTROL
+
+
+def test_the_base_state_counts_a_low_clipboard_battery_as_attached(root, monkeypatch):
+    from surface_companion.hw import book
+    assert book._attached(0x0001) is True and book._attached(0x1001) is True       # attached; attached but detach not feasible
+    assert book._attached(0x0000) is False and book._attached(0x2002) is None

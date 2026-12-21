@@ -1003,6 +1003,8 @@ def test_book_page_offers_to_look_for_a_missing_gpu_only_when_the_base_is_attach
     assert not page.gpu_missing.isHidden() and page.gpu.isHidden()
     page.rescan_gpu()
     assert jobs == [("rescan_dgpu", {})]
+    page.update_state({"book": {"dtx": True, "mode": "laptop", "latch": "closed", "base_attached": None, "dgpu": None}})
+    assert not page.gpu_missing.isHidden()                          # an unreadable base state still offers the button
     page.update_state({"book": {"dtx": True, "mode": "tablet", "latch": "closed", "base_attached": False, "dgpu": None}})
     assert page.gpu_missing.isHidden()
     page.update_state({"book": {"dtx": True, "mode": "laptop", "latch": "closed", "base_attached": True,

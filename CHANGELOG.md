@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.19.2
+
+- **Surface Book: "Look for the GPU again" now shows up when it should.** The page treated "the keyboard base is attached
+  but the clipboard battery is too low to detach it" as "no base", so with a low clipboard battery the button was hidden
+  and the automatic look after re-attaching skipped itself. It now reads that state correctly, and the button shows
+  whenever there is no NVIDIA GPU and the base is not known to be detached.
+
 ## 0.19.1
 
 - **Surface Book: the GPU is looked for again after the keyboard base is put back.** When the base is re-attached and
