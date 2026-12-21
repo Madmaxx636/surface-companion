@@ -32,7 +32,15 @@ def main(argv=None) -> int:
     ap.add_argument("--page", help="open this page of the window (for example: book)")
     ap.add_argument("--detach", action="store_true", help="open the Book page and start detaching the screen")
     a, qt_args = ap.parse_known_args(argv)
+    # Qt opens the graphics device for every window it makes, even a plain label, and on a Surface Book that can be the
+    # NVIDIA chip: the app then shows up as the thing that stops the screen from being detached. This window draws
+    # with the CPU, so it is told not to open any. Set only for start-up so programs it launches are not affected.
+    held = [k for k in ("QT_WAYLAND_CLIENT_BUFFER_INTEGRATION", "QT_XCB_GL_INTEGRATION") if k not in os.environ]
+    for k in held:
+        os.environ[k] = "none"
     app = QApplication([sys.argv[0], *qt_args])
+    for k in held:
+        os.environ.pop(k, None)
     app.setApplicationName("Surface Companion")
     app.setDesktopFileName("surface-companion")
     app.setQuitOnLastWindowClosed(False)

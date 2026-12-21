@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **Surface Book: the app no longer blocks its own detach.** Every Qt window opens the graphics device, even one that
+  draws only with the CPU, and on a Surface Book that can be the NVIDIA chip, so the detach check named
+  "python3" (the app itself) as using the GPU. The window now opens none, and programs it names are shown by name
+  (Surface Companion, or the script) instead of "python3".
+- **Virtual camera under Secure Boot.** The fix used to stop and ask you to install v4l2loopback-dkms and sign it
+  yourself. It now makes a signing key the same way the Book 2 CPU-limit fix does (one restart, the blue key screen,
+  password surface), then installs v4l2loopback-dkms and builds it signed.
+- **Bug report for a computer that won't wake.** The saved report now has the lockdown state, the sleep modes, the
+  `resume=` argument and the last sleep-related kernel lines of the previous start-up, which is where a hung wake
+  leaves its reason.
+
 ## 0.20.0
 
 - **Fixes page, sorted into sections.** Fixes are grouped by what they are about (Boot, Power, Thermals, Graphics,

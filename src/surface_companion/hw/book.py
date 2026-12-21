@@ -85,6 +85,23 @@ def _dgpu_render_nodes(address: str) -> set[str]:
     return {f"/dev/dri/{d.name}" for d in sysfs.glob(f"/sys/bus/pci/devices/{address}/drm/renderD*")}
 
 
+def _name(proc, comm: str) -> str:
+    """A name people recognise: "python3" tells nobody anything, so a Python program is named after its module or
+    script (Surface Companion's own window and service say so)."""
+    if not comm.startswith("python"):
+        return comm
+    raw = sysfs.read(proc / "cmdline", "") or ""
+    args = [a for a in raw.split("\0") if a]
+    target = ""
+    if "-m" in args and args.index("-m") + 1 < len(args):
+        target = args[args.index("-m") + 1]
+    else:
+        target = next((os.path.basename(a) for a in args[1:] if not a.startswith("-")), "")
+    if target.startswith("surface_companion") or target.startswith("surface-companion"):
+        return "Surface Companion window or service"
+    return target.removesuffix(".py") or comm
+
+
 def dgpu_users() -> list[dict]:
     """Processes that have the discrete GPU open: its render node or any /dev/nvidia* node.
 
@@ -107,7 +124,7 @@ def dgpu_users() -> list[dict]:
             except OSError:
                 continue
             if target in wanted or target.startswith("/dev/nvidia"):
-                found.append({"pid": int(proc.name), "comm": sysfs.read(proc / "comm", "?") or "?", "node": target})
+                found.append({"pid": int(proc.name), "comm": _name(proc, sysfs.read(proc / "comm", "?") or "?"), "node": target})
                 break
     return sorted(found, key=lambda u: u["pid"])
 

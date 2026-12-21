@@ -10,7 +10,7 @@ import shutil
 from .. import sysfs
 from ..hw import camera as hwcamera
 from ..pkg import nvidia, planner
-from .base import Ctx, Log, is_managed, remove_managed, sh, write_managed
+from .base import Ctx, Log, WaitingForUser, is_managed, remove_managed, sh, write_managed
 
 MODPROBE_CONF = "/etc/modprobe.d/surface-companion-v4l2loopback.conf"
 MODLOAD_CONF = "/etc/modules-load.d/surface-companion-v4l2loopback.conf"
@@ -19,9 +19,6 @@ UNIT_NAME = "surface-companion-virtualcam.service"
 DEVICE = "/dev/video42"
 MODPROBE_BODY = 'options v4l2loopback video_nr=42 card_label="virtualcam" exclusive_caps=1 max_buffers=4\n'
 
-SECURE_BOOT_MSG = ("Secure Boot is on, so the v4l2loopback module has to be signed and your key enrolled before it can "
-                   "load. Install it yourself first (sudo apt install v4l2loopback-dkms on Debian and Ubuntu), follow "
-                   "https://github.com/umlaeute/v4l2loopback/wiki/Secure-Boot, restart, then apply this fix again.")
 FEDORA_MSG = ("Fedora doesn't package v4l2loopback in its own repositories. It comes from RPM Fusion "
               "(akmod-v4l2loopback), a third-party repository this app won't add for you. Enable RPM Fusion Free, "
               "install akmod-v4l2loopback, restart, then apply this fix again (it will only write the configuration).")
@@ -74,7 +71,9 @@ def detect(ctx: Ctx) -> str:
 def note(ctx: Ctx) -> str:
     bits = []
     if nvidia.secure_boot_on():
-        bits.append("Secure Boot is on: the v4l2loopback module has to be signed before it will load.")
+        bits.append("Secure Boot is on, so the v4l2loopback module has to be signed with a key you enrol. Applying makes "
+                    "that key if needed (one restart and the blue key screen, password surface), installs "
+                    "v4l2loopback-dkms and builds it signed.")
     if ctx.distro.family == "fedora":
         bits.append("On Fedora the module comes from RPM Fusion, which this app does not add.")
     bits.append("If the picture stalls, remove “queue !” from the ExecStart line of the service.")
@@ -85,11 +84,15 @@ def module_available() -> bool:
     return bool(sysfs.run(["modinfo", "-F", "name", "v4l2loopback"]).stdout.strip())
 
 
-def _ensure_module(ctx: Ctx, log: Log) -> None:
-    if module_available():
-        return
-    if nvidia.secure_boot_on():
-        raise RuntimeError(SECURE_BOOT_MSG)
+def _loads() -> bool:
+    """Can the module be loaded right now? False under Secure Boot when it is unsigned or signed with a key that
+    isn't enrolled."""
+    if sysfs.p("/sys/module/v4l2loopback").exists():
+        return True
+    return sysfs.run(["modprobe", "v4l2loopback"]).returncode == 0
+
+
+def _install_package(ctx: Ctx, log: Log) -> None:
     fam = ctx.distro.family
     if fam == "debian":
         sh(["apt-get", "install", "-y", "v4l2loopback-dkms"], log, 900)
@@ -100,7 +103,46 @@ def _ensure_module(ctx: Ctx, log: Log) -> None:
     else:
         raise RuntimeError("There is no automatic install of v4l2loopback for this distribution. Install it, then apply "
                            "this fix again.")
+
+
+def _rebuild_signed(log: Log) -> None:
+    """Rebuild every v4l2loopback DKMS build so it is signed with the key DKMS now has (it was built before there
+    was one, or with a key that was never enrolled)."""
+    status = sysfs.run(["dkms", "status"]).stdout or ""
+    done = False
+    for line in status.splitlines():
+        if line.lower().startswith("v4l2loopback"):
+            name, _, ver = line.split(",")[0].partition("/")
+            if name and ver:
+                sh(["dkms", "install", "-m", name, "-v", ver, "--force"], log, 900)
+                done = True
+    if not done:
+        log("no v4l2loopback DKMS build was found to rebuild")
+
+
+def _ensure_module(ctx: Ctx, log: Log) -> None:
+    secure = nvidia.secure_boot_on()
+    if not secure and module_available():
+        return
+    if secure:
+        from . import pl4
+        if _loads():
+            return
+        if not pl4.enrolled_key():
+            # DKMS signs what it builds with this key, but only a key the firmware has been told to trust counts
+            pl4.prepare_signing_key(ctx, log)
+            raise WaitingForUser(pl4.NEEDS_RESTART)
+        log("Secure Boot is on and your signing key is enrolled: building v4l2loopback signed with it")
+    if ctx.distro.family == "fedora" and not module_available():
+        raise RuntimeError(FEDORA_MSG)
     if not module_available():
+        _install_package(ctx, log)
+    if secure:
+        _rebuild_signed(log)
+        if not _loads():
+            raise RuntimeError("v4l2loopback is built and signed, but the kernel still refuses to load it. Check that "
+                               "the enrolled key is the one DKMS signs with (/var/lib/dkms/mok.key), then restart.")
+    elif not module_available():
         raise RuntimeError("v4l2loopback was installed but no module was built for the running kernel. Install the "
                            "headers for this kernel and apply again.")
 

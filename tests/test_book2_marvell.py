@@ -817,8 +817,8 @@ def test_the_unit_runs_the_wiki_pipeline_on_video42_with_queue():
 
 class World:
     """A fake system for the virtual camera fix: records shell steps, tracks the v4l2loopback module and Secure Boot."""
-    def __init__(self, monkeypatch, root, cams=CAM_LIST, module=False, sb=False, users=("lane",)):
-        self.module, self.sb, self.cmds, self.runs = module, sb, [], []
+    def __init__(self, monkeypatch, root, cams=CAM_LIST, module=False, sb=False, users=("lane",), loadable=True):
+        self.module, self.sb, self.cmds, self.runs, self.loadable = module, sb, [], [], loadable
         monkeypatch.setattr(sysfs, "have", lambda c: c in ("cam",))
         monkeypatch.setattr(planner, "active_session_users", lambda: list(users))
         monkeypatch.setattr(virtualcam.shutil, "which", lambda n: "/usr/bin/" + n)
@@ -833,6 +833,10 @@ class World:
                 return subprocess.CompletedProcess(argv, 0, cams, "")
             if argv[:2] == ["modprobe", "-r"]:
                 return subprocess.CompletedProcess(argv, 0, "", "")
+            if argv[:2] == ["modprobe", "v4l2loopback"]:
+                return subprocess.CompletedProcess(argv, 0 if self.loadable else 1, "", "Key was rejected by service")
+            if argv[:2] == ["dkms", "status"]:
+                return subprocess.CompletedProcess(argv, 0, "v4l2loopback/0.15.0, 7.3.10-1-surface, x86_64: installed\n", "")
             return subprocess.CompletedProcess(argv, 0, "", "")
         monkeypatch.setattr(sysfs, "run", run)
 
@@ -903,14 +907,40 @@ def test_fedora_with_the_module_already_installed_just_writes_the_configuration(
     assert w.cmds == [["modprobe", "v4l2loopback"]] and virtualcam.detect(vctx()) == "applied"
 
 
-def test_secure_boot_warns_and_refuses_to_install_an_unsigned_module(root, monkeypatch):
-    w = World(monkeypatch, root, sb=True)
-    with pytest.raises(RuntimeError, match="Secure Boot is on.*signed.*enrolled"):
+def test_secure_boot_makes_a_key_and_waits_for_the_restart_when_none_is_enrolled(root, monkeypatch):
+    from surface_companion.fixes import pl4
+    from surface_companion.fixes.base import WaitingForUser
+    w = World(monkeypatch, root, sb=True, loadable=False)
+    made = []
+    monkeypatch.setattr(pl4, "enrolled_key", lambda: None)
+    monkeypatch.setattr(pl4, "prepare_signing_key", lambda ctx, log: made.append(1))
+    with pytest.raises(WaitingForUser, match="restart"):
         virtualcam.apply(vctx(options={"choice": FRONT}), lambda l: None)
-    assert w.cmds == [] and "Secure Boot is on" in virtualcam.note(vctx())
-    w.module = True                                                                              # already installed and signed
+    assert made == [1] and w.cmds == [] and not (root / "etc/systemd/user").exists()
+    assert "Secure Boot is on" in virtualcam.note(vctx())
+
+
+def test_secure_boot_with_an_enrolled_key_installs_and_rebuilds_the_module_signed(root, monkeypatch):
+    from surface_companion.fixes import pl4
+    w = World(monkeypatch, root, sb=True, loadable=False)
+    monkeypatch.setattr(pl4, "enrolled_key", lambda: ("/k.priv", "/k.der"))
+    real_sh = virtualcam.sh
+
+    def sh(argv, log, timeout=300):
+        w.cmds.append(list(argv))
+        if argv[:2] == ["apt-get", "install"]:
+            w.module = True
+        if argv[:2] == ["dkms", "install"]:
+            w.loadable = True                                              # the rebuilt, signed module loads
+    monkeypatch.setattr(virtualcam, "sh", sh)
     virtualcam.apply(vctx(options={"choice": FRONT}), lambda l: None)
+    assert w.cmds[0] == ["apt-get", "install", "-y", "v4l2loopback-dkms"]
+    assert ["dkms", "install", "-m", "v4l2loopback", "-v", "0.15.0", "--force"] in w.cmds
     assert virtualcam.detect(vctx()) == "applied"
+    w2 = World(monkeypatch, root, module=True, sb=True, loadable=True)       # already loads: nothing to build
+    virtualcam.revert(vctx(), lambda l: None)
+    virtualcam.apply(vctx(options={"choice": FRONT}), lambda l: None)
+    assert not any(c[0] == "dkms" for c in w2.cmds)
 
 
 def test_the_camera_choice_is_required_and_validated_against_what_libcamera_listed(root, monkeypatch):

@@ -2455,6 +2455,14 @@ class AboutPage(Page):
         lines += [f"{t}: {v}" for t, v in i.get("components", [])]
         for f in i.get("fixes", []):
             lines.append(f"fix {f['id']}: {f['status']}" + (f" ({f['note']})" if f.get("note") else ""))
+        sl = i.get("sleep") or {}
+        if sl:
+            lines.append(f"sleep: lockdown {sl.get('lockdown') or '?'}; states {sl.get('state') or '?'}; "
+                         f"mem_sleep {sl.get('mem_sleep') or '?'}; disk {sl.get('disk') or '?'}; "
+                         f"{sl.get('resume') or 'no resume= argument'}")
+            if sl.get("previous_boot"):
+                lines.append("last sleep-related kernel lines of the previous start-up:")
+                lines += ["  " + ln for ln in sl["previous_boot"]]
         return "\n".join(lines) + "\n"
 
     def _all_errors(self, done):

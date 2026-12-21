@@ -177,7 +177,9 @@ def get_about(a) -> dict:
     import platform
     mods = [l.split(",")[0].strip() + " " + l.split(",")[1].strip() for l in
             (sysfs.run(["dkms", "status"]).stdout or "").splitlines() if "surface-companion" in l and "," in l]
+    from .hw import sleep as hwsleep
     return {"daemon_version": __version__, "python": platform.python_version(), "modules": mods,
+            "sleep": hwsleep.report(),
             "fixes": [{"id": f["id"], "title": f["title"], "status": f["status"], "level": f["level"],
                        "note": f["note"] if f["level"] == "advisory" else ""}
                       for f in fixes.evaluate(_ctx())]}

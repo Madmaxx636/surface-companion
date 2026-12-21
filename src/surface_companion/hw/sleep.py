@@ -39,6 +39,27 @@ def state() -> dict:
     }
 
 
+SLEEP_LINE = ("PM:", "suspend", "resume", "hibernat", "s2idle", "freez", "thaw", "ACPI: PM", "nvidia", "NVRM", "i915",
+              "lockdown", "Restarting tasks", "Filesystems sync", "image", "swsusp", "Wakeup", "wake")
+
+
+def report() -> dict:
+    """What a bug report needs to explain a computer that sleeps or hibernates and does not wake up: how it is set up,
+    and the last sleep-related lines the kernel wrote before the previous start-up ended. A wake that hangs leaves the
+    reason at the end of the log of the boot before this one."""
+    lock = sysfs.read("/sys/kernel/security/lockdown", "") or ""
+    out = {"lockdown": lock.strip(), "state": (sysfs.read("/sys/power/state", "") or "").strip(),
+           "mem_sleep": (sysfs.read("/sys/power/mem_sleep", "") or "").strip(),
+           "disk": (sysfs.read("/sys/power/disk", "") or "").strip(),
+           "resume": next((x for x in (sysfs.read("/proc/cmdline", "") or "").split() if x.startswith("resume")), ""),
+           "previous_boot": []}
+    r = sysfs.run(["journalctl", "-b", "-1", "-k", "--no-pager", "-o", "short-monotonic", "-n", "600"], timeout=20)
+    if r.returncode == 0:
+        lines = [ln for ln in r.stdout.splitlines() if any(k.lower() in ln.lower() for k in SLEEP_LINE)]
+        out["previous_boot"] = [ln[:200] for ln in lines[-25:]]
+    return out
+
+
 def set_mem_sleep(mode: str) -> None:
     modes = state()["mem_sleep"]["modes"]
     if mode not in modes:

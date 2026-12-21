@@ -481,3 +481,35 @@ def test_a_gpu_that_will_not_bind_is_taken_off_the_bus_and_found_again_or_report
     assert r["result"] == "present" and "will not take it" in r["message"] and "lspci: x" in r["message"]
     assert (root / "sys/bus/pci/devices/0000:02:00.0/remove").read_text() == "1"
     assert (root / "sys/bus/pci/rescan").read_text() == "1"
+
+
+def test_a_python_program_holding_the_gpu_is_named_by_its_module(root, monkeypatch):
+    from conftest import put as _put
+    from surface_companion.hw import book
+    gpu_world(root)
+    d = root / "sys/bus/pci/devices/0000:02:00.0/drm/renderD129"
+    d.mkdir(parents=True)
+    for pid, comm, cmd in ((1702, "python3", "python3\0-m\0surface_companion\0--hidden\0"),
+                           (1800, "python3", "python3\0/usr/bin/some-tool.py\0"), (1900, "blender", "blender\0")):
+        _put(root, f"/proc/{pid}/comm", comm)
+        _put(root, f"/proc/{pid}/cmdline", cmd)
+        (root / f"proc/{pid}/fd").mkdir(parents=True, exist_ok=True)
+        (root / f"proc/{pid}/fd/3").symlink_to("/dev/dri/renderD129")
+    names = {u["pid"]: u["comm"] for u in book.dgpu_users()}
+    assert names == {1702: "Surface Companion window or service", 1800: "some-tool", 1900: "blender"}
+
+
+def test_sleep_report_keeps_the_last_sleep_lines_of_the_previous_boot(root, monkeypatch):
+    import subprocess as sp
+    from conftest import put as _put
+    from surface_companion import sysfs as _sysfs
+    from surface_companion.hw import sleep
+    _put(root, "/sys/kernel/security/lockdown", "none [integrity] confidentiality\n")
+    _put(root, "/sys/power/state", "freeze mem disk\n")
+    _put(root, "/proc/cmdline", "root=/dev/x ro quiet resume=UUID=abc resume_offset=12\n")
+    lines = "\n".join(f"[ {i}.0] kernel: noise {i}" for i in range(40)) + \
+        "\n[ 99.0] kernel: PM: suspend entry (s2idle)\n[ 99.5] kernel: nvidia 0000:02:00.0: runtime resume failed\n"
+    monkeypatch.setattr(_sysfs, "run", lambda argv, **k: sp.CompletedProcess(argv, 0, lines, ""))
+    r = sleep.report()
+    assert "[integrity]" in r["lockdown"] and r["resume"] == "resume=UUID=abc"
+    assert r["previous_boot"][-1].endswith("runtime resume failed") and len(r["previous_boot"]) == 2
