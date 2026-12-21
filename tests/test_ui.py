@@ -1011,3 +1011,35 @@ def test_book_page_offers_to_look_for_a_missing_gpu_only_when_the_base_is_attach
                                 "dgpu": {"driver": "nvidia", "power_state": "D0", "runtime_status": "active", "power_control": "auto"}}})
     assert page.gpu_missing.isHidden() and not page.gpu.isHidden()
     page.close()
+
+
+def test_filling_the_graphics_list_twice_works_with_the_stretch_in_it(root, monkeypatch):
+    """The list ends in a stretch, which has no widget; clearing it used to crash the Cores & graphics page."""
+    import types
+    app = _app()  # noqa: F841
+    from surface_companion import gpuapps
+    from surface_companion.ui import tuning
+    monkeypatch.setattr(gpuapps, "apps", lambda: [{"id": "a", "name": "Blender", "gpu": "nvidia", "yours": False}])
+    win = types.SimpleNamespace(backend=types.SimpleNamespace(call=lambda *a, **k: None), toast=lambda m: None,
+                                goto=lambda k: None, register=lambda *a, **k: None,
+                                state={"book": {"dgpu": {"present": True}}})
+    page = tuning.TuningPage(win)
+    page._fill_apps()
+    page._fill_apps()
+    assert page.app_list.layout().count() == 2          # one row and the stretch
+
+
+def test_home_page_keeps_its_buttons_while_nothing_changes(root, monkeypatch):
+    """Rebuilding the banners and the attention list every poll swallowed clicks that landed on a button."""
+    app, w, _ = _win(monkeypatch)
+    home = w.pages["overview"]
+    w.updates = [{"name": "x"}]
+    home._render_attention()
+    first = home.attention_list.itemAt(0).widget()
+    assert first is not None
+    for _ in range(3):
+        home._render_attention()
+    assert home.attention_list.itemAt(0).widget() is first
+    w.updates = []
+    home._render_attention()
+    assert home.attention_list.itemAt(0).widget() is not first

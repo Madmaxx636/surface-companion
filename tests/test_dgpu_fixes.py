@@ -51,7 +51,8 @@ class W:
                 ok = argv[3] in modules
                 return subprocess.CompletedProcess(argv, 0 if ok else 1, argv[3] if ok else "", "")
             if argv[:2] == ["systemctl", "is-enabled"]:
-                out = "enabled\n" if argv[2] in self.enabled else "disabled\n"
+                out = ("enabled\n" if argv[2] in self.enabled else
+                       "static\n" if argv[2] in getattr(self, "static", ()) else "disabled\n")
             if argv[:2] == ["systemctl", "is-active"]:
                 out = "active\n" if argv[2] in self.active else "inactive\n"
             return subprocess.CompletedProcess(argv, 0, out, "")
@@ -119,6 +120,16 @@ def test_power_save_counts_other_peoples_setup_and_never_overwrites(root, monkey
 
 
 # ---------------------------------------------------------------- persistenced and the sleep hooks
+
+def test_persistenced_with_no_install_section_counts_as_off_once_stopped(root, monkeypatch):
+    """"static" units never start by themselves; treating that as on made the fix fail its own check."""
+    w = W(monkeypatch, root)
+    w.static = {"nvidia-persistenced.service"}
+    put(root, "/usr/lib/systemd/system/nvidia-persistenced.service", "")
+    assert rows(ctx())["nvidia-persistenced-off"]["status"] == "applied"
+    w.active = {"nvidia-persistenced.service"}
+    assert rows(ctx())["nvidia-persistenced-off"]["status"] == "available"
+
 
 def test_persistenced_fix(root, monkeypatch):
     w = W(monkeypatch, root, enabled={"nvidia-persistenced.service"}, active={"nvidia-persistenced.service"})

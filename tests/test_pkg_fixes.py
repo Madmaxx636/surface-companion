@@ -939,3 +939,40 @@ def test_the_windows_like_fixes_apply_by_themselves_only_where_they_belong(root,
     for model in ("Surface Laptop 3", "Surface Pro 7"):
         r = ids_of(model, root, monkeypatch)
         assert "pl4-current-limit" not in r and "nvidia-sleep-hooks" not in r, model
+
+
+# ---------------------------------------------------------------- KDE touchpad clicks
+
+PADS = ('I: Bus=0018 Vendor=045e Product=09af Version=0100\nN: Name="Microsoft Surface 045E:09AF Touchpad"\n'
+        'H: Handlers=mouse2 event7\n\nI: Bus=0011 Vendor=0001 Product=0001 Version=ab41\nN: Name="AT Keyboard"\n'
+        'H: Handlers=sysrq kbd event3\n')
+
+
+def test_kde_touchpad_fix_sets_areas_and_tap_and_puts_the_old_values_back(root, monkeypatch, tmp_path):
+    import subprocess
+    from surface_companion.fixes import touchpad
+    put(root, "/proc/bus/input/devices", PADS)
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    store = {"ClickMethod": "2", "TapToClick": "false"}
+    calls = []
+
+    def run(argv, **k):
+        calls.append(list(argv))
+        if argv[0] == "kwriteconfig6":
+            store[argv[argv.index("--key") + 1]] = argv[-1]
+        if argv[0] == "kreadconfig6":
+            return subprocess.CompletedProcess(argv, 0, store.get(argv[argv.index("--key") + 1], "") + "\n", "")
+        return subprocess.CompletedProcess(argv, 0, "", "")
+    monkeypatch.setattr(sysfs, "run", run)
+    monkeypatch.setattr(sysfs, "have", lambda c: True)
+    ctx = Ctx(device.Device(vendor="Microsoft Corporation", model="Surface Laptop 3", family="laptop",
+                            cpu_vendor="intel", is_surface=True), dist.Distro(id="ubuntu", family="debian"))
+    assert touchpad.pads() == [{"name": "Microsoft Surface 045E:09AF Touchpad", "vendor": 1118, "product": 2479,
+                                "event": "event7"}]
+    assert touchpad.applies(ctx) and touchpad.detect(ctx) == "available"
+    touchpad.apply(ctx, lambda m: None)
+    assert touchpad.detect(ctx) == "applied"
+    assert any(c[:2] == ["busctl", "--user"] and "clickMethodAreas" in c and "event7" in c[4] for c in calls)
+    touchpad.revert(ctx, lambda m: None)
+    assert store == {"ClickMethod": "2", "TapToClick": "false"} and touchpad.detect(ctx) == "available"

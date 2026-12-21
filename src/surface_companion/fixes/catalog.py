@@ -13,7 +13,7 @@ from .. import sysfs
 from ..device import REBOOT_PCI_MODELS, MARVELL_MODELS, INTEL_12TH, PINCTRL_ICELAKE, PINCTRL_TIGERLAKE
 from ..hw import bluetooth, camera as hwcamera, sleep as _sleep, wireless
 from ..pkg import planner as _planner
-from . import baseset, steam, dgpu, general, memory, models, pl4, virtualcam
+from . import baseset, steam, dgpu, general, memory, models, pl4, touchpad, virtualcam
 from . import bootloader
 from .base import Ctx, Fix, Log, is_managed, remove_managed, sh, write_managed
 
@@ -943,6 +943,13 @@ def build() -> list[Fix]:
             "Input", WIKI + "Known-Issues-and-FAQ", "optional", scope="user",
             applies=lambda c: surface(c) and _gnome(c),
             detect=_gnome_detect, apply=_gnome_apply, revert=_gnome_revert),
+        Fix("kde-touchpad", "Clicks lost or turning into right-clicks on the touchpad (KDE)",
+            "Uses the bottom-right corner of the touchpad as the right button and turns on tap to click, the way "
+            "Windows does, instead of counting fingers. A resting thumb or palm then can't turn a press into a "
+            "right-click or lose it. Applies at once; undo puts your earlier settings back.",
+            "Input", WIKI + "Known-Issues-and-FAQ", "optional", scope="user",
+            applies=lambda c: surface(c) and touchpad.applies(c),
+            detect=touchpad.detect, apply=touchpad.apply, revert=touchpad.revert),
         Fix("thermald-config", "CPU throttles hard when hot",
             "Installs the linux-surface thermald configuration written for this model, so the CPU slows gently "
             "before the hardware slows it hard.",

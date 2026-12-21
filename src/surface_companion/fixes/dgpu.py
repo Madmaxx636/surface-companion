@@ -130,15 +130,28 @@ def persistenced_applies(c: Ctx) -> bool:
     return c.dev.model_in(BOOKS) and _unit_exists(PERSISTENCED)
 
 
+def _persistenced_on() -> bool:
+    """Running, or set to start. A unit with no [Install] section reports "static" and never starts by itself, so
+    that doesn't count as on (it used to, which made this fix fail its own check on such systems)."""
+    if _is_active(PERSISTENCED):
+        return True
+    state = sysfs.run(["systemctl", "is-enabled", PERSISTENCED]).stdout.strip()
+    return state in ("enabled", "enabled-runtime", "alias", "linked", "linked-runtime")
+
+
 def persistenced_detect(c: Ctx) -> str:
-    return "available" if _is_enabled(PERSISTENCED) or _is_active(PERSISTENCED) else "applied"
+    return "available" if _persistenced_on() else "applied"
 
 
 def persistenced_apply(c: Ctx, log: Log) -> None:
     sh(["systemctl", "disable", "--now", PERSISTENCED], log)
+    if _persistenced_on():
+        log("Something else still starts it, so it is being masked")
+        sh(["systemctl", "mask", "--now", PERSISTENCED], log)
 
 
 def persistenced_revert(c: Ctx, log: Log) -> None:
+    sh(["systemctl", "unmask", PERSISTENCED], log)
     sh(["systemctl", "enable", "--now", PERSISTENCED], log)
 
 

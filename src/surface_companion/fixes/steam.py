@@ -206,7 +206,38 @@ def check_driver() -> str:
     info = sysfs.run(["lspci", "-k", "-s", g["address"]]).stdout
     used = re.search(r"Kernel driver in use:\s*(\S+)", info)
     return (f"nvidia-smi says: {said[0] if said else 'nothing'}. Kernel driver in use: "
-            f"{used.group(1) if used else 'none'}.")
+            f"{used.group(1) if used else 'none'}." + _why(" ".join(said)))
+
+
+def _why(smi_said: str) -> str:
+    """The most likely reason, in words, from the kernel module state and the kernel log. Empty when unsure."""
+    release = os.uname().release
+    log = sysfs.run(["journalctl", "-k", "-b", "--no-pager", "-n", "3000"], timeout=20).stdout or ""
+    lines = [ln for ln in log.splitlines() if re.search(r"nvidia|NVRM", ln, re.I)]
+    blob = "\n".join(lines)
+    if re.search(r"Key was rejected|required key not available|module verification failed|"
+                 r"Lockdown: .*nvidia|Operation not permitted", blob, re.I):
+        return (" Likely cause: Secure Boot refused the NVIDIA kernel module because it isn't signed with a key "
+                "this computer trusts. Either enrol the signing key (the driver's installer asks for a password at "
+                "the next start-up) or turn Secure Boot off in the firmware.")
+    if re.search(r"version mismatch", smi_said, re.I):
+        return " Likely cause: the driver was updated while the old one is still loaded. Restart."
+    have_module = sysfs.run(["modinfo", "-F", "filename", "nvidia"]).returncode == 0
+    if not have_module:
+        dk = (sysfs.run(["dkms", "status"]).stdout or "") if sysfs.have("dkms") else ""
+        mine = [ln for ln in dk.splitlines() if "nvidia" in ln.lower() and release in ln]
+        if mine and not re.search(r"installed", mine[0]):
+            return (f" Likely cause: the NVIDIA driver's DKMS build for kernel {release} didn't finish "
+                    f"({mine[0].strip()}). A very new kernel can be newer than the driver supports.")
+        return (f" Likely cause: the NVIDIA kernel module isn't built for kernel {release}, so there is nothing to "
+                "load. This happens when the driver package (DKMS) failed to build for the newest kernel or was "
+                "installed before this kernel was. A driver update, or running the NVIDIA install step again in "
+                "Software, usually fixes it.")
+    if not re.search(r"^nvidia\s", sysfs.read("/proc/modules", "") or "", re.M):
+        err = next((ln for ln in reversed(lines) if re.search(r"fail|error|unable|probe|RmInit", ln, re.I)), "")
+        return (" Likely cause: the module exists but did not load." + (f" Kernel log: {err.split(']', 1)[-1].strip()}"
+                                                                         if err else ""))
+    return ""
 
 
 def broken_applies(c: Ctx) -> bool:

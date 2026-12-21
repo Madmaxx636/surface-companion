@@ -293,7 +293,10 @@ class TuningPage(Page):
         self.auto.setChecked(gpuapps.settings()["automatic"])
         lay = self.app_list.layout()
         while lay.count():
-            lay.takeAt(0).widget().deleteLater()
+            w = lay.takeAt(0).widget()
+            if w:
+                w.setParent(None)
+                w.deleteLater()
         apps = gpuapps.apps()
         for app in apps:
             pick = QComboBox()

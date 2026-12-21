@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.19.3
+
+- **Fewer lost clicks.** The Home page threw away and rebuilt its banners and its "Review" buttons every 2.5 seconds, so
+  a click that landed just as they were replaced did nothing and had to be repeated. They are now only rebuilt when
+  what they show changes.
+- **Touchpad: clicks that don't register or turn into right-clicks (KDE).** A new fix, on by default for Surface
+  devices, switches each touchpad to the Windows way of clicking: the bottom-right corner is the right button and
+  tapping clicks, instead of counting fingers (KDE's two-finger click counts a resting thumb or palm as an extra
+  finger). It takes effect straight away, and undoing it puts back the values you had. I could only check this
+  against the settings on a Surface Laptop 3; if presses are still lost afterwards, the cause is lower down.
+- **Fixed a crash on Cores & graphics.** Opening the page a second time on a Surface Book raised an error while it
+  cleared the app list (the list ends in blank space, which has nothing to delete).
+- **"Stop nvidia-persistenced" no longer fails its own check.** Where the NVIDIA service has no start-up entry of its
+  own (systemd calls that "static"), the fix was counted as still on, so it always reported "ran without an error, but
+  it is not in place". It now counts as off once the service is stopped, and masks it if something else keeps
+  starting it.
+- **"The NVIDIA driver is installed but not working" now says why.** It names the likely cause: Secure Boot rejecting
+  the unsigned NVIDIA module, a driver that was not built for the running kernel (with the DKMS state), a version
+  mismatch that needs a restart, or a module that did not load, with the kernel's own message. The saved report now
+  includes that text.
+
 ## 0.19.2
 
 - **Surface Book: "Look for the GPU again" now shows up when it should.** The page treated "the keyboard base is attached

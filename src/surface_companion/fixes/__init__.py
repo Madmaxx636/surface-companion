@@ -11,7 +11,7 @@ from . import catalog
 # rejection. Fixes written from a user report and never tried on hardware are left out. Each is still limited by its own "applies" check, so the Surface Book 2 CPU limit never reaches another model.
 # Someone who undoes one by hand is never overruled (see fixes/auto.py).
 WINDOWS_LIKE = {
-    "all": ("thermald-config", "platform-profile-driver"),
+    "all": ("thermald-config", "platform-profile-driver", "kde-touchpad"),
     "book": ("nvidia-sleep-hooks", "nvidia-persistenced-off"),
     "Surface Book 2": ("pl4-current-limit", "pl4-current-limit-module"),
 }

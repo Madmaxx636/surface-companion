@@ -345,30 +345,33 @@ class OverviewPage(Page):
                 parts.append(f"{bat['cycles']} charge cycles")
             parts += _battery_lines(bat)
             self.bat_text.setText("\n".join(parts))
-        # banners
-        while self.banners.count():
-            w = self.banners.takeAt(0).widget()
-            if w:
-                w.deleteLater()
+        # banners: only rebuilt when the list changes. Rebuilding them every poll swallowed clicks that landed
+        # on a button just as it was replaced.
+        banners = []
         if not d["is_surface"]:
-            self.banners.addWidget(Banner("This does not look like a Surface device. Controls that need Surface "
-                                          "hardware will be missing.", "warn"))
+            banners.append(("This does not look like a Surface device. Controls that need Surface "
+                            "hardware will be missing.", "warn"))
         if not self.win.backend.has_daemon:
-            self.banners.addWidget(Banner(
+            banners.append((
                 "The background service isn't running, so this window is read-only. Start it with "
                 "“sudo systemctl start surface-companion”, or run the installer again.", "warn"))
         kernel = self.win.component("kernel")
         if kernel and kernel.get("installed") and not d["surface_kernel"]:
-            self.banners.addWidget(Banner(
+            banners.append((
                 "The linux-surface kernel is installed but you're running a different kernel. Pick the surface "
                 "kernel in your boot menu (or set it as default) after a restart.", "warn"))
+        if banners != getattr(self, "_banner_sig", None):
+            self._banner_sig = banners
+            while self.banners.count():
+                w = self.banners.takeAt(0).widget()
+                if w:
+                    w.setParent(None)
+                    w.deleteLater()
+            for text, tone in banners:
+                self.banners.addWidget(Banner(text, tone))
         self._render_attention()
 
     def _render_attention(self):
-        while self.attention_list.count():
-            w = self.attention_list.takeAt(0).widget()
-            if w:
-                w.deleteLater()
         items = []
         if self._fixes_counts:
             items.append((f"{len(self._fixes_counts)} recommended fix{'es' if len(self._fixes_counts) != 1 else ''} "
@@ -381,6 +384,14 @@ class OverviewPage(Page):
         if self.win.updates:
             items.append((f"{len(self.win.updates)} Surface update{'s' if len(self.win.updates) != 1 else ''} "
                           "available", "software"))
+        if items == getattr(self, "_attention_sig", None):
+            return
+        self._attention_sig = items
+        while self.attention_list.count():
+            w = self.attention_list.takeAt(0).widget()
+            if w:
+                w.setParent(None)
+                w.deleteLater()
         if not items:
             self.attention_list.addWidget(label("Everything looks good.", "muted"))
         for text, page in items:
@@ -2349,7 +2360,8 @@ class AboutPage(Page):
                  f"Model: {dev.get('model', '?')}", f"Kernel: {(i.get('system') or {}).get('kernel', '?')}",
                  f"Python {i.get('python', '?')}, Qt {self._qt()}"]
         lines += [f"{t}: {v}" for t, v in i.get("components", [])]
-        lines += [f"fix {f['id']}: {f['status']}" for f in i.get("fixes", [])]
+        for f in i.get("fixes", []):
+            lines.append(f"fix {f['id']}: {f['status']}" + (f" ({f['note']})" if f.get("note") else ""))
         return "\n".join(lines) + "\n"
 
     def _all_errors(self, done):
