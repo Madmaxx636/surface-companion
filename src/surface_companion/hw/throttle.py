@@ -20,7 +20,8 @@ PRESETS = {"default": "Default", "balanced": "Balanced", "cool": "Cool", "quiet"
            "custom": "Custom"}
 # The most the power limits can be raised to, in watts: sustained and burst. A machine whose firmware already uses more
 # keeps its own. The i7-8650U's configurable TDP-up is 25 W.
-CEILING = {"pl1": 28, "pl2": 40}
+CEILING = {"pl1": 28, "pl2": 40, "window": 56}
+MIN_WINDOW = 1
 #          °C below factory, share of factory sustained power, share of burst power, turbo
 _SHAPE = {"balanced": (5, 0.80, 0.70, True), "cool": (12, 0.60, 0.45, True), "quiet": (18, 0.40, 0.30, False)}
 SOURCES = ("ac", "battery")
@@ -81,11 +82,24 @@ def _limits() -> dict[str, list[str]]:
     return out
 
 
+def _windows() -> list[str]:
+    """The sustained limit's time window (how long the CPU may boost above it, in microseconds), in each power domain."""
+    out = []
+    for d in sysfs.glob("/sys/class/powercap/intel-rapl*:*"):
+        if not (sysfs.read(d / "name") or "").startswith("package"):
+            continue
+        for i in (0, 1):
+            if sysfs.read(d / f"constraint_{i}_name") == "long_term" and sysfs.read_int(d / f"constraint_{i}_time_window_us"):
+                out.append(str(d / f"constraint_{i}_time_window_us"))
+    return out
+
+
 def _read_hardware() -> dict:
     tcc = _tcc()
     lim = _limits()
     return {"offset": sysfs.read_int(tcc) if tcc else None,
             "files": {f: sysfs.read_int(f) for kind in lim.values() for f in kind},
+            "windows": {f: sysfs.read_int(f) for f in _windows()},
             "no_turbo": sysfs.read_int(NO_TURBO)}
 
 
@@ -113,13 +127,17 @@ def _watts(fac: dict, files: list[str]) -> int | None:
 def ranges(fac: dict) -> dict:
     lim = _limits()
     temp = None if fac["offset"] is None else _tjmax() - fac["offset"]
-    return {"temp": temp, "pl1": _watts(fac, lim["pl1"]), "pl2": _watts(fac, lim["pl2"]),
-            "turbo": None if fac["no_turbo"] is None else not fac["no_turbo"]}
+    out = {"temp": temp, "pl1": _watts(fac, lim["pl1"]), "pl2": _watts(fac, lim["pl2"]),
+           "turbo": None if fac["no_turbo"] is None else not fac["no_turbo"]}
+    win = [v for v in (fac.get("windows") or {}).values() if v]
+    if win:                                                  # only machines that have one show it
+        out["window"] = max(MIN_WINDOW, round(max(win) / 1_000_000))
+    return out
 
 
 def ceiling(top: dict) -> dict:
     """How high each power limit may go when raising is allowed: the ceiling, or the firmware's own if that is higher."""
-    return {k: None if top[k] is None else max(top[k], CEILING[k]) for k in ("pl1", "pl2")}
+    return {k: None if top[k] is None else max(top[k], CEILING[k]) for k in ("pl1", "pl2", "window") if k in top}
 
 
 def raises(setting: dict) -> bool:
@@ -132,20 +150,24 @@ def resolve(setting: dict, top: dict) -> dict:
     if preset == "default":
         return dict(top)
     cap = {**top, **ceiling(top)} if raises(setting) else top
+    win = top.get("window")
     if preset == "max":
-        want = {"temp": top["temp"], "pl1": cap["pl1"], "pl2": cap["pl2"], "turbo": True}
+        want = {"temp": top["temp"], "pl1": cap["pl1"], "pl2": cap["pl2"], "turbo": True, "window": cap.get("window")}
     elif preset == "custom":
         want = {k: setting.get(k, top[k]) for k in ("temp", "pl1", "pl2", "turbo")}
+        want["window"] = setting.get("window", win)
     else:
         below, a, b, turbo = _SHAPE[preset]
         want = {"temp": top["temp"] and top["temp"] - below, "pl1": top["pl1"] and round(top["pl1"] * a),
-                "pl2": top["pl2"] and round(top["pl2"] * b), "turbo": turbo}
+                "pl2": top["pl2"] and round(top["pl2"] * b), "turbo": turbo, "window": win}
 
     def clamp(v, lo, hi):
         return None if hi is None else max(min(lo, hi), min(int(v), hi))
     out = {"temp": clamp(want["temp"], MIN_TEMP, top["temp"]), "pl1": clamp(want["pl1"], MIN_WATTS, cap["pl1"])}
     out["pl2"] = clamp(want["pl2"], out["pl1"] or MIN_WATTS, cap["pl2"])
     out["turbo"] = None if top["turbo"] is None else bool(want["turbo"]) and top["turbo"]
+    if win is not None:
+        out["window"] = clamp(want["window"] if want["window"] is not None else win, MIN_WINDOW, cap["window"])
     return out
 
 
@@ -220,6 +242,8 @@ def apply(source: str | None = None) -> list[str]:
     if wanted.get("preset") == "default":
         for f, value in fac["files"].items():
             _put(f, value, errors)
+        for f, value in (fac.get("windows") or {}).items():
+            _put(f, value, errors)
         if fac["offset"] is not None:
             _put(_tcc(), fac["offset"], errors)
         if fac["no_turbo"] is not None:
@@ -233,6 +257,13 @@ def apply(source: str | None = None) -> list[str]:
                 if v[kind] is not None and fac["files"].get(f):
                     hi = max(fac["files"][f], (cap.get(kind) or 0) * 1_000_000)
                     _put(f, min(v[kind] * 1_000_000, hi), errors)
+        for f, original in (fac.get("windows") or {}).items():      # the boost time: lengthened only when raising is allowed
+            if v.get("window") is not None and original:
+                now = sysfs.read_int(f)
+                if now is not None and round(now / 1_000_000) == v["window"]:
+                    continue                      # the hardware rounds the time it was given: already the wanted second
+                hi = max(original, (cap.get("window") or 0) * 1_000_000)
+                _put(f, min(v["window"] * 1_000_000, hi), errors)
         if v["turbo"] is not None:
             _put(NO_TURBO, 0 if v["turbo"] else 1, errors)
     if not s["changed"]:
@@ -248,7 +279,7 @@ def configure(source: str, setting: dict) -> None:
         raise RuntimeError("This device doesn't let Linux change its thermal limits")
     s = load()
     factory(s)                      # record the firmware's values before the first write
-    s[source] = {k: setting[k] for k in ("preset", "temp", "pl1", "pl2", "turbo", "raise") if k in setting}
+    s[source] = {k: setting[k] for k in ("preset", "temp", "pl1", "pl2", "window", "turbo", "raise") if k in setting}
     s["changed"] = True
     save(s)
     errors = apply()

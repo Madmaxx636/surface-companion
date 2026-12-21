@@ -940,3 +940,50 @@ def test_setup_wizard_asks_questions_groups_the_list_and_keeps_conflicting_fixes
     dlg.questions = []
     dlg._back()
     assert dlg.stack.currentIndex() == 2
+
+
+def test_performance_page_has_windows_style_power_modes_for_each_power_source(root, monkeypatch):
+    app, w, saved = _win(monkeypatch)
+    page = w.pages["performance"]
+    st = _base_state()
+    st["performance"] = {"available": True, "current": "balanced", "choices": [{"id": "balanced", "label": "Recommended", "hint": ""}]}
+    st["power_mode_options"] = [{"id": "efficiency", "label": "Best power efficiency", "hint": "Longest battery."},
+                                {"id": "balanced", "label": "Balanced", "hint": "Default."},
+                                {"id": "performance", "label": "Best performance", "hint": "Fast."}]
+    st["power_modes"] = {"ac": "performance", "battery": "efficiency"}
+    page.update_state(st)
+    assert not page.modes_card.isHidden()
+    assert page.mode_ac.currentData() == "performance" and page.mode_batt.currentData() == "efficiency"
+    assert [page.mode_ac.itemText(i) for i in range(page.mode_ac.count())] == ["System", "Best power efficiency", "Balanced", "Best performance"]
+    sent = []
+    page.act = lambda action, args=None, **kw: sent.append((action, args))
+    page.mode_batt.setCurrentIndex(page.mode_batt.findData("balanced"))
+    page._modes_changed()
+    assert sent == [("set_power_modes", {"ac": "performance", "battery": "balanced"})]
+    st["performance"] = {"available": False}
+    page.update_state(st)
+    assert page.modes_card.isHidden()
+    w.close()
+
+
+def test_the_boost_time_slider_only_shows_on_a_machine_that_has_one(root, monkeypatch):
+    import types
+    app = _app()  # noqa: F841
+    from surface_companion.ui import pages
+    sent = []
+    win = types.SimpleNamespace(backend=types.SimpleNamespace(call=lambda action, args=None, ok=None, err=None: sent.append((action, args))),
+                                toast=lambda m: None, goto=lambda k: None, register=lambda *a, **k: None)
+    page = pages.PerformancePage(win)
+    base = {"supported": True, "source": "ac", "presets": {}, "settings": {"ac": {"preset": "default"}, "battery": {"preset": "default"}}}
+    top = {"temp": 90, "pl1": 15, "pl2": 25, "turbo": True}
+    page.show()
+    page._got_limits({**base, "factory": dict(top), "ceiling": {"pl1": 28, "pl2": 40}, "now": dict(top),
+                      "values": {"ac": dict(top), "battery": dict(top)}})
+    assert page.lim_sliders["window"].parentWidget().isHidden()
+    withw = {**top, "window": 32}
+    page._got_limits({**base, "factory": withw, "ceiling": {"pl1": 28, "pl2": 40, "window": 56}, "now": dict(withw),
+                      "values": {"ac": dict(withw), "battery": dict(withw)}})
+    sl = page.lim_sliders["window"]
+    assert not sl.parentWidget().isHidden() and sl.slider.maximum() == 32 and sl.slider.value() == 32
+    assert "boost for up to 32 s" in page.lim_now.text()
+    page.close()

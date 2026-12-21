@@ -159,3 +159,55 @@ def test_a_limit_the_firmware_locks_is_reported_not_hidden(low, monkeypatch):
     monkeypatch.setattr(sysfs, "write", locked)
     with pytest.raises(RuntimeError, match="Some limits couldn't be changed"):
         throttle.configure("ac", {"preset": "max"})
+
+
+# ------------------------------------------------------------------ boost time (the sustained limit's time window)
+
+def with_window(hw, us="31981568"):
+    put(hw, f"{R}/constraint_0_time_window_us", us)
+    put(hw, f"{R}/constraint_1_time_window_us", "2440")
+
+
+def window():
+    return sysfs.read_int(f"{R}/constraint_0_time_window_us")
+
+
+def test_a_machine_without_the_window_shows_no_boost_time(hw):
+    assert "window" not in throttle.state()["factory"] and "window" not in throttle.state()["ceiling"]
+
+
+def test_boost_time_is_read_only_the_long_term_window_and_shown_in_seconds(hw):
+    with_window(hw)
+    st = throttle.state()
+    assert st["factory"]["window"] == 32 and st["ceiling"]["window"] == 56 and st["values"]["ac"]["window"] == 32
+    assert throttle.apply() == [] and window() == 31981568               # nothing chosen: nothing written
+    assert sysfs.read_int(f"{R}/constraint_1_time_window_us") == 2440      # the short burst window is never touched
+
+
+def test_boost_time_can_be_shortened_but_only_lengthened_when_raising_is_allowed(hw):
+    with_window(hw)
+    throttle.configure("ac", {"preset": "custom", "window": 10})
+    assert window() == 10_000_000
+    throttle.configure("ac", {"preset": "custom", "window": 90})
+    assert window() == 31981568                                           # not allowed above the firmware's without raise
+    throttle.configure("ac", {"preset": "custom", "window": 90, "raise": True})
+    assert window() == 56_000_000                                         # stops at the ceiling
+    throttle.configure("ac", {"preset": "default"})
+    assert window() == 31981568                                           # the firmware's exact value comes back
+
+
+def test_max_performance_lengthens_the_boost_and_a_rounded_value_is_not_rewritten_forever(hw):
+    with_window(hw)
+    throttle.configure("ac", {"preset": "max"})
+    assert window() == 56_000_000
+    throttle.configure("ac", {"preset": "custom", "window": 32})
+    put(hw, f"{R}/constraint_0_time_window_us", "31981568")               # the hardware rounded what we wrote
+    writes = []
+    orig = sysfs.write
+    import surface_companion.hw.throttle as t
+    t.sysfs.write = lambda p, v: (writes.append(str(p)), orig(p, v))[1]
+    try:
+        throttle.apply()
+    finally:
+        t.sysfs.write = orig
+    assert not [w for w in writes if "time_window" in w]

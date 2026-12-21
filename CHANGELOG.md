@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.19.0
+
+- **Windows-style power modes.** A new "Power mode" card at the top of Performance & Thermals has the three choices
+  Windows has (Best power efficiency, Balanced, Best performance), one for when the charger is plugged in and one for
+  when it is not. A mode sets the Surface performance profile, the CPU's energy bias (how much it favours speed over
+  saving power, which is what Windows changes) and the CPU's thermal and power limits preset, and it is put back when you
+  plug in or unplug and after sleep. Nothing is ever raised past the firmware's own limits. Choosing a profile by hand
+  or the older "Automatic" pair replaces the modes; "System" hands that source back.
+- **Boost time.** The CPU limits card has a new "Boost time" slider: how long the CPU may run above its sustained power
+  limit before it falls back (about 32 seconds on the machines I checked). It can always be shortened. Making it longer
+  than the firmware's needs "Allow power above the firmware's" to be on, stops at 56 seconds, and the "Max performance"
+  preset now uses it. Only shown on computers whose CPU exposes it; the very short burst window is never touched.
+- **Boost on demand.** Best performance also turns on the CPU's boost-on-demand (intel_pstate's HWP dynamic boost), so it
+  jumps to full speed when something has been waiting on the disk or a device instead of ramping up. The other modes
+  leave it at the kernel's default (off). Only on kernels that have it.
+- **First-run setup starts on Balanced for both**, as Windows does, unless you had already chosen a profile.
+
 ## 0.18.0
 
 - **The stress test covers the graphics chip too, and is no longer hidden in the Advanced view.** On the System test

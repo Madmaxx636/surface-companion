@@ -463,6 +463,18 @@ class PerformancePage(Page):
     subtitle = "Choose how hard the device works. This is the same setting as the Surface power slider on Windows."
 
     def build(self):
+        self.modes_card = Card("Power mode",
+                               "The same three choices as Settings, System, Power on Windows, one for when the charger is "
+                               "plugged in and one for when it is not. Each sets the Surface performance profile, how much "
+                               "the CPU favours speed over saving power, and the CPU's thermal limits (never raised past "
+                               "the firmware's own).")
+        self.mode_ac, self.mode_batt = QComboBox(), QComboBox()
+        for cb, name in ((self.mode_ac, "Plugged in"), (self.mode_batt, "On battery")):
+            self.modes_card.add(Row(name, "", cb))
+            cb.activated.connect(lambda _i: self._modes_changed())
+        self.mode_hint = label("", "muted")
+        self.modes_card.add(self.mode_hint)
+        self.body.addWidget(self.modes_card)
         self.profiles = ChoiceGroup()
         self.profiles.chosen.connect(self._chosen)
         self.unavailable = label("This kernel doesn't expose a performance profile. The linux-surface kernel does.",
@@ -482,9 +494,10 @@ class PerformancePage(Page):
         self.body.addWidget(self.auto_card)
         self.body.addWidget(self.unavailable)
         self.limits_card = Card("Thermal limits")
-        self.limits_card.add(label("Run cooler and quieter by lowering the CPU's limits. The throttle temperature never "
-                                   "goes above what the firmware set; the power limits can, only if you allow it "
-                                   "below.", "muted"))
+        self.limits_card.add(label("Run cooler and quieter by lowering the CPU's limits, or let it boost harder and longer. "
+                                   "The throttle temperature never goes above what the firmware set; the power limits and "
+                                   "the boost time (how long it may run above the sustained limit) can, only if you "
+                                   "allow it below.", "muted"))
         self.lim_source = QComboBox()
         self.lim_source.addItem("Plugged in", "ac")
         self.lim_source.addItem("On battery", "battery")
@@ -497,7 +510,7 @@ class PerformancePage(Page):
         self.limits_card.add(Row("Preset", "", self.lim_preset))
         self.lim_sliders = {}
         for key, title, lo, suffix in (("temp", "Throttle at", 60, " °C"), ("pl1", "Sustained power", 5, " W"),
-                                       ("pl2", "Burst power", 5, " W")):
+                                       ("pl2", "Burst power", 5, " W"), ("window", "Boost time", 1, " s")):
             sl = self.lim_sliders[key] = SliderRow(lo, 100, suffix)
             sl.committed.connect(lambda _v: self._custom_changed())
             self.limits_card.add(Row(title, "", sl))
@@ -564,11 +577,13 @@ class PerformancePage(Page):
         raising = setting["preset"] == "max" or (setting["preset"] == "custom" and bool(setting.get("raise")))
         ceil = s.get("ceiling") or {}
         for key, sl in self.lim_sliders.items():
-            hi = ceil.get(key) if raising and ceil.get(key) else top[key]
-            sl.setEnabled(top[key] is not None)
-            if top[key] is not None:
+            have = top.get(key) is not None
+            sl.parentWidget().setVisible(have or key != "window")      # only machines with a boost-time setting show it
+            hi = ceil.get(key) if raising and ceil.get(key) else top.get(key)
+            sl.setEnabled(have)
+            if have:
                 sl.slider.blockSignals(True)        # a new range can move the handle: that isn't a choice
-                sl.slider.setRange(min(60 if key == "temp" else 5, hi), hi)
+                sl.slider.setRange(min({"temp": 60, "window": 1}.get(key, 5), hi), hi)
                 sl.slider.blockSignals(False)
                 sl.set_value(v[key])
         self.lim_raise.setChecked(raising)
@@ -577,7 +592,8 @@ class PerformancePage(Page):
         self.lim_turbo.setChecked(bool(v["turbo"]))
         now = s["now"]
         parts = [f"throttles at {now['temp']} °C" if now["temp"] else "",
-                 f"{now['pl1']} W sustained" if now["pl1"] else "", f"{now['pl2']} W burst" if now["pl2"] else ""]
+                 f"{now['pl1']} W sustained" if now["pl1"] else "", f"{now['pl2']} W burst" if now["pl2"] else "",
+                 f"boost for up to {now['window']} s" if now.get("window") else ""]
         self.lim_now.setText("In effect now: " + ", ".join(p for p in parts if p) + ".")
 
     def _set_limits(self, setting: dict):
@@ -617,11 +633,35 @@ class PerformancePage(Page):
     def on_show(self):
         self.load_limits()
 
+    def _modes_changed(self):
+        self.act("set_power_modes", {"ac": self.mode_ac.currentData(), "battery": self.mode_batt.currentData()})
+
+    def _show_modes(self, st: dict):
+        ok = bool((st.get("performance") or {}).get("available"))
+        self.modes_card.setVisible(ok)
+        if not ok:
+            return
+        opts = [("system", "System")] + [(o["id"], o["label"]) for o in st.get("power_mode_options") or []]
+        cur = st.get("power_modes") or {}
+        for cb, key in ((self.mode_ac, "ac"), (self.mode_batt, "battery")):
+            if [cb.itemData(i) for i in range(cb.count())] != [o[0] for o in opts]:
+                cb.clear()
+                for oid, text in opts:
+                    cb.addItem(text, oid)
+            if not cb.view().isVisible():
+                cb.blockSignals(True)
+                cb.setCurrentIndex(max(0, cb.findData(cur.get(key, "system"))))
+                cb.blockSignals(False)
+        hints = {o["id"]: o["hint"] for o in st.get("power_mode_options") or []}
+        self.mode_hint.setText(" ".join(hints[m] for m in dict.fromkeys(m for m in (cur.get("ac"), cur.get("battery")) if m in hints))
+                               or "System: the app leaves the power mode to your desktop and the firmware.")
+
     def _auto_changed(self):
         self.act("set_auto_profile", {"battery": self.auto_batt.currentData(), "ac": self.auto_ac.currentData()})
 
     def update_state(self, st):
         self._perf = st["performance"]
+        self._show_modes(st)
         perf, th = st["performance"], st["thermal"]
         ok = perf.get("available")
         self.profiles.setVisible(bool(ok))

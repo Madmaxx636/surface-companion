@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Callable
 
-from . import sysfs
+from . import powermodes, sysfs
 from .hw import display, perf
 from .hw.idle import InputActivity
 
@@ -61,6 +61,12 @@ class AutoProfile:
             try:
                 perf.set_profile(want)
             except Exception:  # noqa: BLE001 - e.g. profile not offered on this kernel; try again at next change
+                self._last = None
+        modes = self.settings.data.get("power_modes")
+        if modes:                                            # a Windows-style power mode also sets the CPU's energy bias
+            try:
+                powermodes.apply_bias(modes.get("ac" if ac else "battery", "system"), "ac" if ac else "battery")
+            except Exception:  # noqa: BLE001
                 self._last = None
 
 

@@ -234,3 +234,102 @@ def test_sleep_system_clears_mem_sleep_lid_action_and_restores_lid_wake(env, mon
     assert not ov["mem_sleep"] and not ov["lid_wake"]
     assert sleep.state()["lid_action"] == "default"
     assert (root / "sys/bus/acpi/devices/PNP0C0D:00/power/wakeup").read_text() == "enabled"
+
+
+# ------------------------------------------------------------------ Windows-style power modes
+
+def epp_world(root, n=2):
+    for i in range(n):
+        base = f"/sys/devices/system/cpu/cpu{i}/cpufreq/"
+        put(root, base + "energy_performance_available_preferences", "default performance balance_performance balance_power power")
+        put(root, base + "energy_performance_preference", "performance")
+
+
+def epp(root, i=0):
+    return (root / f"sys/devices/system/cpu/cpu{i}/cpufreq/energy_performance_preference").read_text()
+
+
+def test_each_power_mode_sets_the_profile_and_the_cpu_bias_for_the_power_source(env):
+    st, a, root = env
+    epp_world(root)
+    power = {"ac": True}
+    st.auto.ac_fn = lambda: power["ac"]
+    a["set_power_modes"].fn({"ac": "performance", "battery": "efficiency"})
+    assert st.data["power_modes"] == {"ac": "performance", "battery": "efficiency"}
+    assert prof(root) == "performance" and epp(root) == "performance" and epp(root, 1) == "performance"
+    power["ac"] = False
+    st.tick_all()
+    assert prof(root) == "low-power" and epp(root) == "power"
+    a["set_power_modes"].fn({"ac": "balanced", "battery": "balanced"})
+    assert prof(root) == "balanced" and epp(root) == "balance_power"           # on battery
+    power["ac"] = True
+    st.tick_all()
+    assert epp(root) == "balance_performance"
+
+
+def test_a_mode_the_kernel_has_no_profile_for_leaves_the_profile_alone_and_system_hands_back(env):
+    st, a, root = env
+    epp_world(root)
+    st.auto.ac_fn = lambda: True
+    put(root, "/sys/firmware/acpi/platform_profile_choices", "balanced performance")        # no low-power
+    a["set_power_modes"].fn({"ac": "efficiency", "battery": "balanced"})
+    assert st.data["auto_profile"]["ac"] == "system" and prof(root) == "balanced" and epp(root) == "power"
+    a["set_power_modes"].fn({"ac": "system", "battery": "system"})
+    assert "power_modes" not in st.data and "auto_profile" not in st.data
+    with pytest.raises(ValueError):
+        a["set_power_modes"].fn({"ac": "turbo", "battery": "balanced"})
+
+
+def test_choosing_a_profile_by_hand_replaces_the_power_modes(env):
+    st, a, root = env
+    epp_world(root)
+    st.auto.ac_fn = lambda: True
+    a["set_power_modes"].fn({"ac": "balanced", "battery": "balanced"})
+    a["set_profile"].fn({"profile": "performance"})
+    assert "power_modes" not in st.data
+    a["set_power_modes"].fn({"ac": "balanced", "battery": "balanced"})
+    a["set_auto_profile"].fn({"battery": "low-power", "ac": "performance"})
+    assert "power_modes" not in st.data
+
+
+def test_setup_starts_on_balanced_unless_you_already_chose(env):
+    st, a, root = env
+    epp_world(root)
+    st.auto.ac_fn = lambda: True
+    a["finish_setup"].fn({})
+    assert st.data["power_modes"] == {"ac": "balanced", "battery": "balanced"} and prof(root) == "balanced"
+    st.clear("power_modes")
+    st.set("profile", "performance")
+    a["finish_setup"].fn({})
+    assert "power_modes" not in st.data                  # a choice you made is never overruled
+
+
+def test_modes_ask_the_cpu_limits_for_a_matching_preset_without_raising_them(env, monkeypatch):
+    from surface_companion.hw import throttle
+    st, a, root = env
+    epp_world(root)
+    st.auto.ac_fn = lambda: True
+    seen = []
+    monkeypatch.setattr(throttle, "supported", lambda: True)
+    monkeypatch.setattr(throttle, "configure", lambda src, setting: seen.append((src, setting)))
+    a["set_power_modes"].fn({"ac": "performance", "battery": "efficiency"})
+    assert sorted(seen, key=lambda x: x[0]) == [("ac", {"preset": "default"}), ("battery", {"preset": "cool"})]
+    assert all(s[1]["preset"] != "max" for s in seen)               # a mode never uses the opt-in "raise" preset
+    monkeypatch.setattr(throttle, "configure", lambda src, setting: (_ for _ in ()).throw(RuntimeError("no MSR")))
+    with pytest.raises(RuntimeError, match="CPU limits could not follow"):
+        a["set_power_modes"].fn({"ac": "balanced", "battery": "balanced"})
+    assert prof(root) == "balanced"                                 # the profile and bias still went through
+
+
+def test_best_performance_turns_on_boost_on_demand_and_the_other_modes_turn_it_off(env):
+    st, a, root = env
+    epp_world(root)
+    boost = put(root, "/sys/devices/system/cpu/intel_pstate/hwp_dynamic_boost", "0")
+    st.auto.ac_fn = lambda: True
+    a["set_power_modes"].fn({"ac": "performance", "battery": "balanced"})
+    assert boost.read_text() == "1"
+    a["set_power_modes"].fn({"ac": "balanced", "battery": "balanced"})
+    assert boost.read_text() == "0"
+    boost.unlink()
+    a["set_power_modes"].fn({"ac": "performance", "battery": "balanced"})          # a kernel without it: nothing breaks
+    assert prof(root) == "performance"

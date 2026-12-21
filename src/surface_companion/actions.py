@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from . import actionlog, automation, device, fixes, profiles, stress, sysfs, systemtest
+from . import actionlog, automation, device, fixes, powermodes, profiles, stress, sysfs, systemtest
 from .fixes import auto as autofix, virtualcam
 from .fixes.base import Ctx, run_fix
 from . import __version__, errorlog, kernels, passwordless, updates
@@ -326,6 +326,48 @@ def build(settings: Settings) -> dict[str, Action]:
     def set_profile(a):
         _persist_profile(a)          # a fixed choice, or "system", both end automatic switching
         auto.disable()
+        settings.clear("power_modes")
+
+    def set_auto_profile(a):
+        settings.clear("power_modes")                        # a hand-made pair of profiles replaces a power mode
+        auto.configure(a["battery"], a["ac"])
+
+    def set_power_modes(a):
+        """Windows-style modes, one for each power source: see powermodes.py."""
+        modes = powermodes.validate(a)
+        if all(m == "system" for m in modes.values()):
+            settings.clear("power_modes")
+            auto.disable()
+            return
+        st = perf.state()
+        if not st["available"]:
+            raise RuntimeError("This kernel does not expose a performance profile, which the power modes are built on")
+        ids = [c["id"] for c in st["choices"]]
+        settings.set("power_modes", modes)
+        errors = []
+        if throttle.supported():
+            for src in powermodes.SOURCES:
+                if modes[src] != "system":
+                    try:
+                        throttle.configure(src, {"preset": powermodes.MODES[modes[src]][4]})
+                    except Exception as e:  # noqa: BLE001 - the profile and energy bias still apply
+                        errors.append(str(e))
+        auto.configure(powermodes.profile_for(modes["battery"], ids), powermodes.profile_for(modes["ac"], ids))
+        if errors:
+            raise RuntimeError("The power mode is set, but the CPU limits could not follow: " + "; ".join(errors))
+
+    def default_power_modes():
+        """After first-run setup: the modes Windows starts with (Balanced on both), unless you already chose something."""
+        if any(k in settings.data for k in ("power_modes", "profile", "auto_profile")) or not perf.state()["available"]:
+            return
+        try:
+            set_power_modes(dict(powermodes.DEFAULT))
+        except Exception as e:  # noqa: BLE001
+            errorlog.record("power modes: default", exc=e, level="warning")
+
+    def finish_setup(a):
+        autofix.finish_setup(autofix.system_state_path())
+        default_power_modes()
 
     def set_kbd_timeout(a):
         v = a["seconds"]
@@ -583,7 +625,9 @@ def build(settings: Settings) -> dict[str, Action]:
     return {
         # reads
         "get_state": Action(POLKIT_READ, lambda a: {**fast_state(), "overrides": settings.overrides(),
-                                                    "auto_profile_config": settings.data.get("auto_profile")}),
+                                                    "auto_profile_config": settings.data.get("auto_profile"),
+                                                    "power_modes": settings.data.get("power_modes"),
+                                                    "power_mode_options": powermodes.options()}),
         "get_slow_state": Action(POLKIT_READ, lambda a: slow_state()),
         "get_fixes": Action(POLKIT_READ, get_fixes),
         "dry_run": Action(POLKIT_READ, dry_run),
@@ -603,7 +647,8 @@ def build(settings: Settings) -> dict[str, Action]:
         "set_brightness": Action(POLKIT_CONTROL, lambda a: display.set_screen_percent(a["percent"])),
         "set_keyboard": Action(POLKIT_CONTROL, lambda a: display.set_keyboard_level(a["level"])),
         "set_profile": Action(POLKIT_CONTROL, set_profile),
-        "set_auto_profile": Action(POLKIT_CONTROL, lambda a: auto.configure(a["battery"], a["ac"])),
+        "set_auto_profile": Action(POLKIT_CONTROL, set_auto_profile),
+        "set_power_modes": Action(POLKIT_CONTROL, set_power_modes),
         "set_kbd_timeout": Action(POLKIT_CONTROL, set_kbd_timeout),
         "sleep_system": Action(POLKIT_CONTROL, sleep_system),
         "set_mem_sleep": Action(POLKIT_CONTROL, persist("mem_sleep", lambda a: sleep.set_mem_sleep(a["mem_sleep"]))),
@@ -643,7 +688,7 @@ def build(settings: Settings) -> dict[str, Action]:
         "run_updates_now": Action(POLKIT_CONTROL, lambda a: start_updates({"force": True})),
         "set_updates": Action(POLKIT_ADMIN, lambda a: updates.configure(a.get("enabled"), a.get("parts"))),
         "set_autofix": Action(POLKIT_ADMIN, set_autofix),
-        "finish_setup": Action(POLKIT_ADMIN, lambda a: autofix.finish_setup(autofix.system_state_path())),
+        "finish_setup": Action(POLKIT_ADMIN, finish_setup),
         "set_fix_keep": Action(POLKIT_ADMIN, set_fix_keep),
         "retry_fix": Action(POLKIT_ADMIN, retry_fix),
         "run_autofix": Action(POLKIT_ADMIN, run_autofix, job=True),
