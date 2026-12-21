@@ -107,7 +107,7 @@ Or build the package yourself:
 ```
 
 ```bash
-sudo apt install ./dist/surface-companion_0.17.2_all.deb
+sudo apt install ./dist/surface-companion_0.18.0_all.deb
 ```
 
 Any distribution: the install script.

@@ -1389,14 +1389,22 @@ class TestPage(Page):
         self.hands_rows: dict[str, tuple[Row, QWidget]] = {}
         self.body.addWidget(self.hands_card)
 
-        self.stress_card = self.adv(Card("Stress test",
-                                         "Loads every CPU core for a short time and watches temperature, clock speed, fan "
-                                         "and throttling. It stops by itself above 95 °C. Plug in the charger first."))
+        self.stress_card = Card("Stress test",
+                                "Loads the CPU, the graphics chip or both for a short time and watches temperature, clock "
+                                "speed, power, fan and throttling, to show whether this Surface holds its speed. It stops by "
+                                "itself above 95 °C (92 °C for the graphics chip). Plug in the charger first.")
         self.stress_len = QComboBox()
         for sec in (30, 60, 120):
             self.stress_len.addItem(f"{sec} seconds", sec)
+        self.stress_cpu = QCheckBox("CPU")
+        self.stress_cpu.setChecked(True)
+        self.stress_gpu = QComboBox()
+        self.stress_gpu.addItem("No graphics load", "")
+        self.stress_gpu.addItem("Built-in Intel graphics", "intel")
         self.stress_text = label("", "muted")
         srow = QHBoxLayout()
+        srow.addWidget(self.stress_cpu)
+        srow.addWidget(self.stress_gpu)
         srow.addWidget(self.stress_len)
         srow.addWidget(button("Start stress test", on_click=self.run_stress))
         srow.addStretch(1)
@@ -1464,12 +1472,23 @@ class TestPage(Page):
         fam = (self.win.state or {}).get("device", {}).get("family", "")
         return DetachTest(self, fam)
 
+    def _offer_nvidia(self, st):
+        """The NVIDIA choice only exists on a Surface with the separate chip."""
+        has = bool(((st or {}).get("book") or {}).get("dgpu"))
+        i = self.stress_gpu.findData("nvidia")
+        if has and i < 0:
+            self.stress_gpu.addItem("NVIDIA graphics", "nvidia")
+        elif not has and i >= 0:
+            self.stress_gpu.removeItem(i)
+
     def update_state(self, st):
         self._build_hands(st["device"]["family"])
+        self._offer_nvidia(st)
 
     def on_show(self):
         if self.win.state:
             self._build_hands(self.win.state["device"]["family"])
+            self._offer_nvidia(self.win.state)
 
     # ---- health check
     def run_all(self):
@@ -1533,23 +1552,43 @@ class TestPage(Page):
 
     # ---- stress
     def run_stress(self):
+        from .. import gpuburn
         secs = self.stress_len.currentData()
+        cpu, gpu = self.stress_cpu.isChecked(), self.stress_gpu.currentData()
+        if not cpu and not gpu:
+            self.win.toast("Pick the CPU, a graphics chip, or both.")
+            return
+        what = " and ".join((["every CPU core"] if cpu else []) + ([self.stress_gpu.currentText()] if gpu else []))
         if not confirm(self, "Run the stress test?",
-                       f"This pushes every CPU core to 100% for {secs} seconds. The fan will spin up and the device "
-                       "will get warm. It stops by itself above 95 °C.",
+                       f"This pushes {what} to the limit for {secs} seconds. The fan will spin up and the device "
+                       "will get warm. It stops by itself when it gets too hot.",
                        "Plug in the charger first. Save your work, since the device may feel sluggish while it runs.",
                        "Start"):
             return
+        proc = info = None
+        if gpu:
+            try:
+                proc, info = gpuburn.start(secs + 10, gpu)
+            except OSError as e:
+                self.stress_text.setText(f"Couldn't start the graphics load: {e}")
+                return
 
         def done(ok, msg):
+            if proc is not None:
+                proc.terminate()
             if not ok:
                 self.stress_text.setText("Couldn't run: " + msg)
                 return
             import json as _json
             self.stress_result = _json.loads(msg)
             r = self.stress_result
+            note = gpuburn.verdict(gpu, info or {}) if gpu else ""
+            if note:
+                r["summary"] += " " + note
+                if r["status"] == "ok":
+                    r["status"] = "warn"
             self.stress_text.setText(f"{STATUS_PILL[r['status']][0]}: {r['summary']}")
-        self.win.run_job("Stress test", "stress_test", {"seconds": secs}, done)
+        self.win.run_job("Stress test", "stress_test", {"seconds": secs, "cpu": cpu, "gpu": gpu}, done)
 
     # ---- report
     def _all_results(self) -> list[dict]:

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.18.0
+
+- **The stress test covers the graphics chip too, and is no longer hidden in the Advanced view.** On the System test
+  page, tick the CPU, pick "Built-in Intel graphics" (or "NVIDIA graphics" on a Surface Book), choose 30, 60 or 120
+  seconds and start. It watches temperature, clock speed, package power (watts), fan and throttling for the CPU, and
+  clock, temperature, power and the chip's own throttle reasons for NVIDIA graphics. It stops by itself above 95 °C
+  (92 °C for the graphics chip). The result says whether the CPU and the graphics chip held their speed.
+- **The graphics load needs no extra software and says which chip it really ran on.** It is a heavy shader drawn off
+  screen by Qt, started in your own session. If you asked for the NVIDIA chip and the system rendered on Intel
+  instead, the result says so rather than reporting numbers for an idle chip.
+
 ## 0.17.2
 
 - **The fixes that bring a Surface close to how it runs under Windows now apply by themselves.** After first-run

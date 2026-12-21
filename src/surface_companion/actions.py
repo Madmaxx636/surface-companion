@@ -564,7 +564,7 @@ def build(settings: Settings) -> dict[str, Action]:
         return "Installed. Restart to start using the NVIDIA driver."
 
     def run_stress(a, log):
-        res = stress.run(int(a.get("seconds", 30)), log)
+        res = stress.run(int(a.get("seconds", 30)), log, cpu=bool(a.get("cpu", True)), gpu=str(a.get("gpu") or ""))
         return json.dumps(res)
 
     def check_updates(a, log):

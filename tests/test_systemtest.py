@@ -298,3 +298,72 @@ def test_capture_nodes_only_include_picture_nodes(root):
         put(root, f"/sys/class/video4linux/video{n}/index", str(idx))
         put(root, f"/sys/class/video4linux/video{n}/name", name)
     assert handson.capture_nodes() == [("/dev/video0", "Front: color"), ("/dev/video2", "Front: IR")]
+
+
+def gs(temp, clock, gpu_mhz, gpu_max=1100, reasons=(), gpu_temp=None, watts=None):
+    return {"temp": temp, "clock": clock, "throttle": 0, "fan": None, "gpu_mhz": gpu_mhz, "gpu_max": gpu_max,
+            "gpu_reasons": list(reasons), "gpu_temp": gpu_temp, "gpu_watts": None, "watts": watts}
+
+
+def run_both(samples, **kw):
+    procs, P = burner_set()
+    it = iter([gs(40, 3400, 300)] + samples)
+    r = stress.run(5, lambda l: None, spawn=lambda: procs, take=lambda: next(it), sleep=lambda s: None, **kw)
+    return r, P
+
+
+def test_a_graphics_load_is_judged_by_its_clock_and_reasons(monkeypatch):
+    monkeypatch.setattr(stress, "precheck", lambda: None)
+    good = [gs(70, 3000, 1100, watts=25)] * 5
+    r, P = run_both(good, gpu="intel")
+    assert r["status"] == "ok" and "Intel graphics held about 1100 MHz of a possible 1100" in r["summary"] and r["peak_watts"] == 25
+    assert "Package power up to 25 W" in r["summary"] and P.terminated
+    slow = [gs(70, 3000, 1100), gs(75, 3000, 800), gs(80, 3000, 500), gs(80, 3000, 400), gs(80, 3000, 400)]
+    r, _ = run_both(slow, gpu="intel")
+    assert r["status"] == "warn" and "slowed down under load" in r["summary"] and r["gpu_mhz_end"] == 400
+    hot = [gs(70, 3000, 1100, reasons=["Temperature (hardware)"])] * 5
+    r, _ = run_both(hot, gpu="nvidia")
+    assert r["status"] == "warn" and "NVIDIA graphics slowed down" in r["summary"] and "Temperature (hardware)" in r["summary"]
+
+
+def test_a_graphics_only_run_loads_no_cpu_threads_and_a_hot_chip_stops_it(monkeypatch):
+    monkeypatch.setattr(stress, "precheck", lambda: None)
+    started = []
+    it = iter([gs(40, 3400, 300)] + [gs(60, 3000, 1100, gpu_temp=80), gs(60, 3000, 1100, gpu_temp=93)] + [gs(60, 3000, 1100, gpu_temp=93)] * 3)
+    r = stress.run(5, lambda l: None, spawn=lambda: started.append(1) or [], take=lambda: next(it), sleep=lambda s: None,
+                   cpu=False, gpu="nvidia")
+    assert not started and r["status"] == "fail" and "graphics chip reached 93" in r["summary"] and r["seconds"] == 2
+    with pytest.raises(ValueError):
+        stress.run(10, lambda l: None, cpu=False, gpu="")
+    with pytest.raises(ValueError):
+        stress.run(10, lambda l: None, gpu="amd")
+
+
+def test_the_graphics_load_says_which_chip_it_ran_on():
+    from surface_companion import gpuburn
+    assert gpuburn.verdict("intel", {"renderer": "Mesa Intel(R) Iris(R)", "vendor": "Intel"}) == ""
+    assert gpuburn.verdict("nvidia", {"renderer": "NVIDIA GeForce GTX 1050/PCIe/SSE2", "vendor": "NVIDIA Corporation"}) == ""
+    assert "not on the NVIDIA chip" in gpuburn.verdict("nvidia", {"renderer": "Mesa Intel(R) UHD", "vendor": "Intel"})
+    assert "could not start" in gpuburn.verdict("intel", {"error": "No OpenGL context could be made."})
+    assert "did not report" in gpuburn.verdict("intel", {})
+    env = gpuburn.offload_env("nvidia", {"PATH": "x"})
+    assert env["__NV_PRIME_RENDER_OFFLOAD"] == "1" and env["__GLX_VENDOR_LIBRARY_NAME"] == "nvidia"
+    assert "__NV_PRIME_RENDER_OFFLOAD" not in gpuburn.offload_env("intel", {"__NV_PRIME_RENDER_OFFLOAD": "1"})
+
+
+def test_starting_the_graphics_load_reads_back_what_it_reports():
+    import io
+    from surface_companion import gpuburn
+
+    class Fake:
+        def __init__(self, argv, **kw):
+            self.argv, self.kw = argv, kw
+            self.stdout = io.StringIO('{"renderer": "Mesa Intel", "vendor": "Intel"}\nnot json\n{"frames": 12}\n')
+    proc, info = gpuburn.start(20, "intel", popen=Fake)
+    import time
+    for _ in range(50):
+        if "frames" in info:
+            break
+        time.sleep(0.02)
+    assert info == {"renderer": "Mesa Intel", "vendor": "Intel", "frames": 12}
+    assert proc.argv[-3:] == ["surface_companion.gpuburn", "20", "intel"] and "PYTHONPATH" in proc.kw["env"]

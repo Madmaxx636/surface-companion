@@ -548,14 +548,18 @@ def test_system_test_page_runs_checks_and_builds_a_report(root, monkeypatch):
     w.close()
 
 
-def test_system_test_page_for_a_laptop_has_no_detach_test_and_stress_is_advanced_only(root, monkeypatch):
+def test_system_test_page_for_a_laptop_has_no_detach_test_and_the_stress_test_is_for_everyone(root, monkeypatch):
     app, w, saved = _win(monkeypatch)
     page = w.pages["test"]
     page.update_state(_base_state())
     assert "detach" not in page.hands_rows
-    assert page.stress_card.isHidden()                             # Simple view
-    w.set_advanced(True)
-    assert not page.stress_card.isHidden()
+    assert not page.stress_card.isHidden()                         # Simple view too
+    assert page.stress_gpu.findData("intel") >= 0 and page.stress_gpu.findData("nvidia") < 0   # no separate chip on a laptop
+    st = dict(_base_state(), book={"dgpu": {"driver": "nvidia"}})
+    page.update_state(st)
+    assert page.stress_gpu.findData("nvidia") >= 0
+    page.update_state(_base_state())
+    assert page.stress_gpu.findData("nvidia") < 0
     w.close()
 
 
