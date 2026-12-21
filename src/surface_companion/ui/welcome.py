@@ -94,8 +94,13 @@ def summarize(data: dict) -> dict:
 
 
 # What every supported Surface gets; a component a model or distribution can't use is skipped by the planner.
-# Optional fixes the wizard offers, unticked. Both CPU-limit fixes make the machine hotter, so nobody gets them by accident.
+# Both CPU-limit fixes make the machine hotter, so the wizard always asks before each one, even though they are ticked.
 OPT_IN_SETUP = ("pl4-current-limit", "pl4-current-limit-module")
+# Optional fixes that a Surface Book (and the other models they apply to) is hard to live with out of: the CPU stuck at
+# 1.6 GHz, the graphics chip stopping sleep or detach, a performance-mode driver that won't load. Ticked by default;
+# every other optional fix that applies to the model is offered too, unticked. A question can still turn any of them off.
+NEEDED_SETUP = OPT_IN_SETUP + ("nvidia-sleep-hooks", "nvidia-persistenced-off", "thermald-config",
+                               "platform-profile-driver")
 # Everyday comforts the setup offers, unticked unless a question answered yes: sleep and wake, swap, hibernation.
 COMFORT_SETUP = ("zram-swap", "hibernate-swap", "gpe-lid-wake", "kbd-wake-sam", "kbd-wake-usb", "sam-nowake", "no-wake",
                  "dualboot-clock")
@@ -138,11 +143,13 @@ def setup_items(summary: dict) -> list[dict]:
     for f in s["recommended_fixes"]:
         if f["scope"] == "system" and f["applicable"]:
             items.append({"id": "fix-" + f["id"], "title": f["title"], "why": f["summary"], "group": f.get("category"),
-                          "reboot": f.get("reboot", False), "note": f.get("note", ""),
+                          "reboot": f.get("reboot", False), "note": f.get("note", ""), "heat": f["id"] in OPT_IN_SETUP,
                           "action": "apply_fix", "args": {"id": f["id"]}})
-    for f in s["optional_fixes"]:                    # opt-in: offered, never ticked for you, always asked about
-        if f["id"] in OPT_IN_SETUP + COMFORT_SETUP and f["scope"] == "system" and f["applicable"]:
-            items.append({"id": "fix-" + f["id"], "title": f["title"], "why": f["summary"], "optional": True,
+    for f in s["optional_fixes"]:                    # every optional fix that applies here; only the needed ones start ticked
+        if f["scope"] == "system" and f["applicable"]:
+            needed = f["id"] in NEEDED_SETUP
+            items.append({"id": "fix-" + f["id"], "title": f["title"], "why": f["summary"], "optional": not needed,
+                          "needed": needed, "untested": f["summary"].lower().startswith("untested") or "untested on hardware" in f["summary"].lower(),
                           "group": f.get("category"), "reboot": f.get("reboot", False), "note": f.get("note", ""),
                           "heat": f["id"] in OPT_IN_SETUP, "action": "apply_fix", "args": {"id": f["id"]}})
     for it in items:
@@ -662,8 +669,12 @@ class WelcomeWizard(QDialog):
             flags.append("Needs a restart to take effect.")
         if it.get("heat"):
             flags.append("Makes the computer hotter and louder when it works hard.")
-        if it.get("optional"):
+        if it.get("needed"):
+            flags.append("Needed to make this model comfortable to use: ticked for you. Untick it to skip.")
+        elif it.get("optional"):
             flags.append("Optional: not ticked unless you asked for it.")
+        if it.get("untested"):
+            flags.append("Untested: written from a user report, not tried on real hardware yet.")
         clash = [_item(self.items, c)["title"] for c in self._conflicts_of(item_id) if c in self.nodes]
         if clash:
             flags.append("Can't be used together with: " + ", ".join(clash) + ".")
@@ -695,18 +706,18 @@ class WelcomeWizard(QDialog):
             return
         results, everything = [], False
         for it in todo:
-            if not everything or it.get("optional"):     # "Apply all" never covers an opt-in step
+            if not everything or it.get("optional") or it.get("heat"):     # "Apply all" never covers an opt-in or hot step
                 answer = ask_step(self, it["title"], it["why"])
                 if answer == "stop":
                     break
                 if answer == "skip":
                     continue
-                everything = everything or (answer == "all" and not it.get("optional"))
+                everything = everything or (answer == "all" and not it.get("optional") and not it.get("heat"))
             if it["action"] == "nvidia":
                 self.win.install_nvidia()          # has its own confirmation, and a terminal when it must ask things
                 continue
             self.win.run_job(it["title"], it["action"], it["args"], lambda ok, m, it=it: results.append((it, ok, m)))
-            if results and not results[-1][1]:       # a failed step may be needed by the next one
+            if results and not results[-1][1] and it["action"] != "apply_fix":   # a failed install may be needed by the next step
                 break
         if any(ok for _, ok, _ in results):          # setup has happened: the daily background fixes may start
             self.b.call("finish_setup", ok=lambda _: None, err=lambda m: None)

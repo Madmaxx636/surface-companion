@@ -14,6 +14,10 @@ MARK = "# Managed by Surface Companion. Remove with the app (Fixes page) or dele
 Log = Callable[[str], None]
 
 
+class WaitingForUser(RuntimeError):
+    """Not a failure: the fix can go ahead once the person has done something (restart and enrol a key, for one)."""
+
+
 @dataclass
 class Ctx:
     dev: Device

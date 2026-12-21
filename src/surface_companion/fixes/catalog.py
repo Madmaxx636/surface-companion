@@ -361,6 +361,9 @@ def _psr_revert(ctx: Ctx, log: Log) -> None:
 KBD_SAM_RULE = "/etc/udev/rules.d/50-surface-companion-kbd-wake.rules"
 KBD_USB_RULE = "/etc/udev/rules.d/50-surface-companion-kbd-wake-usb.rules"
 SAM_LAPTOP_FAMILIES = ("laptop", "laptop-go", "laptop-studio")
+# The Surface Book 2's keyboard base also talks through the Surface Aggregator (a Book 2 shows the same serial hub and
+# wake setting), not as a USB keyboard, so the fix that works there is the Aggregator one.
+SAM_KEYBOARD_FAMILIES = SAM_LAPTOP_FAMILIES + ("book",)
 
 
 def _serdev_keyboard() -> str | None:
@@ -904,7 +907,7 @@ def build() -> list[Fix]:
             "will wake it from sleep too, often every few minutes. Found by hand-testing on a Surface Laptop 3 "
             "(linux-surface 7.2.15); not documented in the wiki.",
             "Sleep", WIKI + "Known-Issues-and-FAQ", "optional",
-            applies=lambda c: surface(c) and c.dev.family in SAM_LAPTOP_FAMILIES and _serdev_keyboard() is not None,
+            applies=lambda c: surface(c) and c.dev.family in SAM_KEYBOARD_FAMILIES and _serdev_keyboard() is not None,
             detect=_kbd_sam_detect, apply=_kbd_sam_apply, revert=_kbd_sam_revert, conflicts=("sam-nowake",)),
         Fix("sam-nowake", "Prevent battery/charger wakeups during sleep",
             "Stops battery and charger updates from waking the device during sleep. Keyboard and touchpad won't wake "
@@ -919,7 +922,7 @@ def build() -> list[Fix]:
             "base. Written from how the hardware is described, not tried on a Surface Book: only apply it if you are "
             "happy to undo it.",
             "Sleep", WIKI + "Surface-Book-2", "optional",
-            applies=lambda c: surface(c) and c.dev.model_in(("Surface Book 2", "Surface Book 3")),
+            applies=lambda c: surface(c) and c.dev.model_in(("Surface Book 2", "Surface Book 3")) and _usb_keyboard() is not None,
             detect=_kbd_usb_detect, apply=_kbd_usb_apply, revert=_kbd_usb_revert,
             note=lambda c: "" if _usb_keyboard() else "The keyboard base wasn't found; attach it before applying."),
         Fix("no-wake", "Device wakes up in a bag",

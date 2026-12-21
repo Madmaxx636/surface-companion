@@ -6,6 +6,25 @@ from .base import Ctx, Fix
 from . import catalog
 
 
+# Optional fixes the background service applies by itself, because they bring a Surface closest to how it behaves under
+# Windows: full CPU power, the graphics chip sleeping and waking properly, the cooling working, the lid waking it, palm
+# rejection. Fixes written from a user report and never tried on hardware are left out. Each is still limited by its own "applies" check, so the Surface Book 2 CPU limit never reaches another model.
+# Someone who undoes one by hand is never overruled (see fixes/auto.py).
+WINDOWS_LIKE = {
+    "all": ("thermald-config", "platform-profile-driver"),
+    "book": ("nvidia-sleep-hooks", "nvidia-persistenced-off"),
+    "Surface Book 2": ("pl4-current-limit", "pl4-current-limit-module"),
+}
+
+
+def windows_like(fix_id: str, ctx: Ctx) -> bool:
+    if fix_id in WINDOWS_LIKE["all"]:
+        return True
+    if fix_id in WINDOWS_LIKE["book"] and ctx.dev.family == "book":
+        return True
+    return fix_id in WINDOWS_LIKE["Surface Book 2"] and ctx.dev.model_in(("Surface Book 2",))
+
+
 def all_fixes() -> list[Fix]:
     return catalog.build()
 
@@ -18,7 +37,7 @@ def evaluate(ctx: Ctx) -> list[dict]:
             if not profiles.allowed(f.id, ctx.dev) or not f.applies(ctx):
                 continue
             status = f.detect(ctx)
-            level = "recommended" if (f.level == "optional" and f.recommend and f.recommend(ctx)) else f.level
+            level = "recommended" if (f.level == "optional" and ((f.recommend and f.recommend(ctx)) or windows_like(f.id, ctx))) else f.level
             note = f.note(ctx) if f.note else ""
             choices = f.choices(ctx) if (f.choices and status == "available") else []
         except Exception as e:  # noqa: BLE001 - one broken probe must not hide the others

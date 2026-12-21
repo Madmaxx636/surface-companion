@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.17.2
+
+- **The fixes that bring a Surface close to how it runs under Windows now apply by themselves.** After first-run
+  setup, the background service applies them and puts them back after updates: the Surface Book 2 CPU limit (default
+  35 W, either version, picked by Secure Boot), the NVIDIA sleep hooks, persistence daemon off
+  on Surface Books, and on every model the thermald configuration, performance-mode driver fix. Each is limited to the models it applies to. Fixes nobody has tried on hardware yet (the detach guard, the
+  GPE storm fix), and touch palm rejection, which changes how the screen behaves for everyone, stay opt-in. Undo one by hand and it stays undone.
+- **Secure Boot key: the background run waits instead of failing.** When the CPU limit needs the key enrolled first,
+  the Fixes page shows "Waiting for you" with the steps, rather than counting a failure and giving up after two.
+- **Surface Book 2 keyboard wake.** The Book 2's keyboard base is on the Surface Aggregator, not USB, so
+  "Keyboard doesn't wake the device" is now the Aggregator fix there. The USB version, which always said the base
+  "was not found", is only offered when a built-in USB keyboard actually exists.
+- **First-run setup now offers every optional fix for your model.** The Customize list used to show only a short
+  list of comforts. It now includes every optional fix that applies to the computer (graphics, audio, touch, power,
+  Wi-Fi and so on), grouped, with a note on those that are untested or need a restart. They start unticked.
+- **The fixes a Surface Book needs start ticked.** The CPU current limit (the 1.6 GHz cap on a Surface Book 2, in
+  both the Secure Boot off and on versions), the NVIDIA sleep hooks, persistence daemon off, the
+  thermald configuration and the performance-mode driver fix are ticked by default where they
+  apply. The "do you want the most speed" question can still turn the CPU limit off, and the app still asks before
+  each hot one.
+- **One failed fix no longer stops the rest of setup.** Before, a fix that needed a restart first (the Secure Boot
+  key for the CPU limit) ended the run; now the remaining fixes still go ahead.
+
 ## 0.17.1
 
 - **"Update available" banner on the About page.** The app now checks GitHub for a newer release (at most once an

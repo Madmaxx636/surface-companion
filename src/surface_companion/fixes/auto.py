@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Callable
 
 from .. import sysfs
-from .base import Ctx, run_fix
+from .base import Ctx, WaitingForUser, run_fix
 
 STATE_DIR = Path(os.environ.get("SC_STATE_DIR", "/var/lib/surface-companion"))
 LOCK_PATH = Path(os.environ.get("SC_RUN_DIR", "/run/surface-companion")) / "fixes.lock"
@@ -170,6 +170,11 @@ def wanted(row: dict, st: dict) -> bool:
     return row["level"] == "recommended" or row["id"] in st["keep"]
 
 
+def _default_choice(row: dict) -> str:
+    """The choice a fix marks as its default (the CPU limit's wattage), when nobody has picked one."""
+    return next((c["id"] for c in row["choices"] if c.get("default")), "")
+
+
 def held(fid: str, st: dict) -> bool:
     return st["failures"].get(fid, 0) >= MAX_FAILURES
 
@@ -183,7 +188,7 @@ def plan(rows: list[dict], st: dict) -> list[tuple[dict, str]]:
         if r["id"] in st["applied"]:
             out.append((r, "repair"))                     # we put it in place before; something undid it
         elif wanted(r, st):
-            if r["choices"] and r["id"] not in st["options"] and len(r["choices"]) != 1:
+            if r["choices"] and r["id"] not in st["options"] and len(r["choices"]) != 1 and not _default_choice(r):
                 continue                                  # needs a person to pick (e.g. which camera)
             out.append((r, "apply"))
     return out
@@ -209,11 +214,17 @@ def run(ctx: Ctx, scope: str, path: Path, log: Log, evaluate=None, get=None, con
         clash = conflict_for(fid, ctx)                    # an earlier fix in this run may now exclude this one
         if clash:
             continue
-        opts = st["options"].get(fid) or ({"choice": row["choices"][0]["id"]} if len(row["choices"]) == 1 else {})
+        opts = st["options"].get(fid) or ({"choice": row["choices"][0]["id"]} if len(row["choices"]) == 1 else {}) \
+            or ({"choice": _default_choice(row)} if _default_choice(row) else {})
         ctx.options = dict(opts)
         log(f"{'Repairing' if kind == 'repair' else 'Applying'}: {row['title']}")
         try:
             run_fix(get(fid), ctx, log)
+        except WaitingForUser as e:                       # not a failure: asks again on the next run, tells you once
+            if not any(h["id"] == fid and h["event"] == "waiting" and h["msg"] == str(e) for h in st["history"][-5:]):
+                events.append(_event(st, fid, row["title"], "waiting", str(e)))
+            log(f"  waiting: {e}")
+            continue
         except Exception as e:  # noqa: BLE001 - one failing fix must not stop the others
             st["failures"][fid] = st["failures"].get(fid, 0) + 1
             event = "held" if held(fid, st) else "failed"

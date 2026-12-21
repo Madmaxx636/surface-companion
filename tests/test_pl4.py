@@ -118,13 +118,14 @@ def test_a_locked_register_is_never_changed():
 
 # ------------------------------------------------------------------ when it is offered
 
-def test_secure_boot_off_offers_only_the_msr_tools_fix_and_never_by_itself(root, m):
+def test_secure_boot_off_offers_only_the_msr_tools_fix_and_applies_it_by_itself_at_the_default_limit(root, m):
     r = rows(ctx())
     assert "pl4-current-limit" in r and "pl4-current-limit-module" not in r
-    assert r["pl4-current-limit"]["level"] == "optional" and r["pl4-current-limit"]["status"] == "available"
+    assert r["pl4-current-limit"]["level"] == "recommended" and r["pl4-current-limit"]["status"] == "available"
     assert "hotter" in r["pl4-current-limit"]["summary"] and "dmesg" in r["pl4-current-limit"]["note"]
     assert [c["id"] for c in r["pl4-current-limit"]["choices"]][0] == "35"
-    assert not {"pl4-current-limit", "pl4-current-limit-module"} & {x["id"] for x, _ in auto.plan(fixes.evaluate(ctx()), auto.blank())}
+    planned = {x["id"] for x, _ in auto.plan(fixes.evaluate(ctx()), auto.blank())}
+    assert "pl4-current-limit" in planned and "pl4-current-limit-module" not in planned
 
 
 def test_secure_boot_on_offers_the_signed_module_instead(root, m):
@@ -446,16 +447,43 @@ def test_msr_allow_writes_is_a_separate_opt_in_and_needs_a_restart(root, m, monk
 
 def summary(fx):
     return {"assessment": {"level": "supported"}, "distro": {"family": "debian"}, "system": {"repo": True},
-            "components": [], "kernel": {"installed": "x"}, "book": {}, "updates": [], "recommended_fixes": [],
-            "optional_fixes": fx}
+            "components": [], "kernel": {"installed": "x"}, "book": {}, "updates": [],
+            "recommended_fixes": [r for r in fx if r["level"] == "recommended"],
+            "optional_fixes": [r for r in fx if r["level"] != "recommended"]}
 
 
-def test_setup_offers_the_limit_fix_unticked_and_marks_it_opt_in(root, m):
-    opt = [r for r in fixes.evaluate(ctx()) if r["level"] == "optional" and r["status"] == "available"]
+def test_setup_ticks_the_limit_fix_and_marks_it_as_hot(root, m):
+    opt = [r for r in fixes.evaluate(ctx()) if r["status"] == "available"]
     items = welcome.setup_items(summary(opt))
     pl = [i for i in items if i["id"] == "fix-pl4-current-limit"]
-    assert len(pl) == 1 and pl[0]["optional"] is True and "hotter" in pl[0]["why"]
-    assert not [i for i in items if i["id"] == "fix-pl4-msr-allow-writes"]       # that one stays on the Fixes page
+    assert len(pl) == 1 and not pl[0].get("optional") and pl[0]["heat"] and "hotter" in pl[0]["why"]
+    assert welcome.ticks(items, {})["fix-pl4-current-limit"]
     m.sb = "enabled"
-    opt = [r for r in fixes.evaluate(ctx()) if r["level"] == "optional" and r["status"] == "available"]
-    assert [i["id"] for i in welcome.setup_items(summary(opt)) if "pl4" in i["id"]] == ["fix-pl4-current-limit-module"]
+    opt = [r for r in fixes.evaluate(ctx()) if r["status"] == "available"]
+    assert [i["id"] for i in welcome.setup_items(summary(opt)) if "pl4" in i["id"] and "allow" not in i["id"]] == ["fix-pl4-current-limit-module"]
+
+
+def test_the_background_run_waits_for_the_key_instead_of_failing(root, m):
+    from surface_companion.fixes.base import WaitingForUser
+    m.sb = "enabled"
+    st = auto.blank()
+    row = next(r for r in fixes.evaluate(ctx()) if r["id"] == "pl4-current-limit-module")
+    assert row["level"] == "recommended"
+
+    def evaluate(_ctx):
+        return [row]
+
+    def boom(fix, c, log):
+        raise WaitingForUser("restart first")
+    import surface_companion.fixes.auto as a
+    path = root / "autofix.json"
+    a.save(path, st)
+    orig = a.run_fix
+    a.run_fix = boom
+    try:
+        for _ in range(3):
+            ev = a.run(ctx(), "system", path, lambda _l: None, evaluate=evaluate, get=lambda i: None, conflict_for=lambda i, c: "")
+    finally:
+        a.run_fix = orig
+    after = a.load(path)
+    assert after["failures"] == {} and [h["event"] for h in after["history"]] == ["waiting"]

@@ -152,7 +152,7 @@ def test_summary_verdicts():
 def test_setup_items_offer_repo_kernel_updates_and_recommended_fixes():
     s = welcome.summarize(_data())
     ids = [i["id"] for i in welcome.setup_items(s)]
-    assert ids == ["install", "fix-reboot-pci"]
+    assert ids[:2] == ["install", "fix-reboot-pci"]
     inst = welcome.setup_items(s)[0]
     assert inst["args"] == {"ids": ["kernel", "iptsd", "secureboot"], "accept_unsupported": False}
     d = _data()
@@ -172,7 +172,7 @@ def test_wizard_never_auto_installs_on_unsupported_systems():
 def test_user_scope_fixes_are_not_run_by_the_wizard():
     d = _data()
     d["fixes"][0]["scope"] = "user"
-    assert [i["id"] for i in welcome.setup_items(welcome.summarize(d))] == ["install"]
+    assert "fix-reboot-pci" not in [i["id"] for i in welcome.setup_items(welcome.summarize(d))]
 
 
 def _fix(fid, level="optional", category="Sleep", reboot=False):
@@ -190,7 +190,8 @@ def test_comfort_fixes_are_offered_unticked_with_their_group_and_restart_flag():
     items = welcome.setup_items(_offer(_fix("zram-swap", "recommended", "Memory"), _fix("hibernate-swap", "optional", "Power", True),
                                        _fix("kbd-wake-sam"), _fix("zswap-nonsense")))
     by = {i["id"]: i for i in items}
-    assert set(by) == {"install", "fix-zram-swap", "fix-hibernate-swap", "fix-kbd-wake-sam"}      # unknown optional fixes stay out
+    assert set(by) == {"install", "fix-zram-swap", "fix-hibernate-swap", "fix-kbd-wake-sam", "fix-zswap-nonsense"}   # every optional fix is offered
+    assert by["fix-zswap-nonsense"]["optional"] and not by["fix-zswap-nonsense"].get("needed")
     assert by["install"]["group"] == "Surface software" and by["fix-hibernate-swap"]["group"] == "Power"
     assert by["fix-hibernate-swap"]["optional"] and by["fix-hibernate-swap"]["reboot"] and not by["fix-zram-swap"].get("optional")
 
@@ -211,3 +212,15 @@ def test_answers_turn_fixes_on_and_off_without_touching_the_rest():
     on = welcome.ticks(items, {"hibernate": "Yes", "zram": "No", "keys": "No"})
     assert on["fix-hibernate-swap"] and not on["fix-zram-swap"] and on["fix-sam-nowake"] and not on["fix-kbd-wake-sam"]
     assert welcome.ticks(items, {"keys": "Yes"})["fix-kbd-wake-sam"] and welcome.ticks(items, {"keys": "Yes"})["install"]
+
+
+def test_every_optional_fix_is_offered_and_only_the_needed_ones_start_ticked():
+    items = welcome.setup_items(_offer(_fix("pl4-current-limit", "optional", "Performance"), _fix("nvidia-sleep-hooks", "optional", "Graphics"),
+                                       _fix("sl4-guc", "optional", "Power", True), _fix("audio-automute", "optional", "Audio")))
+    by = {i["id"]: i for i in items}
+    assert {"fix-pl4-current-limit", "fix-nvidia-sleep-hooks", "fix-sl4-guc", "fix-audio-automute"} <= set(by)
+    on = welcome.ticks(items, {})
+    assert on["fix-pl4-current-limit"] and on["fix-nvidia-sleep-hooks"]
+    assert not on["fix-sl4-guc"] and not on["fix-audio-automute"]
+    assert by["fix-pl4-current-limit"]["heat"] and by["fix-pl4-current-limit"]["needed"]
+    assert not welcome.ticks(items, {"speed": "No"})["fix-pl4-current-limit"]        # the answer still wins

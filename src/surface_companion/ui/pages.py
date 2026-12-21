@@ -1216,7 +1216,7 @@ class FixesPage(Page):
                     button("Try again", on_click=lambda _=False, i=fid: self._retry(i)))
             self.auto_held.addWidget(w)
         hist = (self._auto.get("history") or [])[-5:]
-        words = {"applied": "Applied", "repaired": "Put back", "failed": "Failed", "held": "Stopped trying"}
+        words = {"applied": "Applied", "repaired": "Put back", "failed": "Failed", "held": "Stopped trying", "waiting": "Waiting for you"}
         self.auto_hist.setText("Recent: " + "; ".join(
             f"{time.strftime('%d %b %H:%M', time.localtime(e['t']))} {words.get(e['event'], e['event'])} "
             f"{e['title']}" for e in reversed(hist)) if hist else "Nothing applied automatically yet.")

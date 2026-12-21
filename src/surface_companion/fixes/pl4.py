@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from .. import sysfs
 from . import bootloader
-from .base import Ctx, Fix, Log, is_managed, remove_managed, sh, write_managed
+from .base import Ctx, Fix, Log, WaitingForUser, is_managed, remove_managed, sh, write_managed
 
 ISSUE = "https://github.com/linux-surface/linux-surface/issues/1041"
 
@@ -548,7 +548,7 @@ def _mod_apply(ctx: Ctx, log: Log) -> None:
     watts = watts_from(ctx.options)
     if blocked() and not enrolled_key():
         prepare_signing_key(ctx, log)
-        raise RuntimeError(NEEDS_RESTART)
+        raise WaitingForUser(NEEDS_RESTART)
     if not _tool("dkms"):
         log("dkms is missing; installing it")
         _install(ctx, {"debian": ["dkms"], "fedora": ["dkms"], "arch": ["dkms"]}, log)
@@ -623,7 +623,7 @@ def _allow_applies(c: Ctx) -> bool:
 # ------------------------------------------------------------------ choices and the catalogue
 
 def choices(ctx: Ctx) -> list[dict]:
-    first = [{"id": str(WATTS_DEFAULT), "label": f"{WATTS_DEFAULT} W (default)"}]
+    first = [{"id": str(WATTS_DEFAULT), "label": f"{WATTS_DEFAULT} W (default)", "default": True}]
     return first + [{"id": str(w), "label": f"{w} W"} for w in range(WATTS_MIN, WATTS_MAX + 1, 5) if w != WATTS_DEFAULT]
 
 

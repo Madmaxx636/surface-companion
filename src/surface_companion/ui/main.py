@@ -289,6 +289,9 @@ class MainWindow(QMainWindow):
             restart = any(e["msg"] == "Restart to finish." for e in done)
             self.notify("Fixes applied automatically" if not user else "Your fixes were applied",
                         names + (". Restart to finish." if restart else "."))
+        wait = [e for e in events if e["event"] == "waiting"]
+        if wait:
+            self.notify("One step needs you", f"{wait[0]['title']}: {wait[0]['msg']}")
         if bad:
             self.notify("A fix could not be applied", f"{bad[0]['title']}: {bad[0]['msg']} See the Fixes page.")
 

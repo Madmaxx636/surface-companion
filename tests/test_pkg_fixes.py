@@ -728,7 +728,7 @@ def test_kbd_wake_sam_is_offered_on_sam_laptops_only_and_never_recommended(root,
     for m in ("Surface Laptop 3", "Surface Laptop 5", "Surface Laptop 2"):      # it also lets battery events end s2idle
         assert rows(m)["kbd-wake-sam"]["level"] == "optional", m
     assert "kbd-wake-sam" not in rows("Surface Pro 7")
-    assert "kbd-wake-sam" not in rows("Surface Book 2")
+    assert rows("Surface Book 2")["kbd-wake-sam"]["level"] == "optional"          # the Book 2 keyboard base is on the same hub
     (root / "sys/bus/serial/devices/serial0-0/driver").unlink()
     assert "kbd-wake-sam" not in rows("Surface Laptop 3")                           # no hub on this machine
 
@@ -788,6 +788,7 @@ def usb_world(root, vid="045e", pid="0924", removable="fixed", wakeup="disabled"
 
 
 def test_kbd_wake_usb_is_optional_never_recommended_and_says_untested(root, monkeypatch):
+    usb_world(root)                                                            # only offered when a built-in USB keyboard exists
     for model in ("Surface Book 2", "Surface Book 3"):
         r = ids_of(model, root, monkeypatch)["kbd-wake-usb"]
         assert r["level"] == "optional" and "UNTESTED" in r["summary"], model
@@ -927,3 +928,14 @@ def test_component_status_adds_service_state_only_for_installed_components_with_
     assert rows["iptsd"]["services"] is None
     rows = {r["id"]: r for r in planner.component_status(mkdev("Surface Laptop 3"), mkdistro("ubuntu", "debian", "26.04"))}
     assert rows["dtx"]["installable"] is False and rows["dtx"]["services"] is None
+
+
+def test_the_windows_like_fixes_apply_by_themselves_only_where_they_belong(root, monkeypatch):
+    book2 = ids_of("Surface Book 2", root, monkeypatch)
+    for fid in ("nvidia-sleep-hooks", "detach-gpu-guard", "nvidia-persistenced-off"):
+        if fid in book2:
+            assert book2[fid]["level"] == "recommended", fid
+    assert "pl4-current-limit-module" not in ids_of("Surface Laptop 3", root, monkeypatch)
+    for model in ("Surface Laptop 3", "Surface Pro 7"):
+        r = ids_of(model, root, monkeypatch)
+        assert "pl4-current-limit" not in r and "nvidia-sleep-hooks" not in r, model
