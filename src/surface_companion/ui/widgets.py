@@ -114,7 +114,8 @@ class Collapsible(QWidget):
         self.head.setObjectName("link")
         self.head.setCursor(Qt.CursorShape.PointingHandCursor)
         self.head.setStyleSheet("text-align: left;")
-        self.head.clicked.connect(lambda _=False: self.set_open(not self.opened))
+        self.on_toggle = None                            # called with the new state when the person opens or closes it
+        self.head.clicked.connect(self._clicked)
         lay.addWidget(self.head)
         self.body = QWidget()
         self.body_lay = QVBoxLayout(self.body)
@@ -122,6 +123,11 @@ class Collapsible(QWidget):
         lay.addWidget(self.body)
         self.summary = summary
         self.set_open(opened)
+
+    def _clicked(self, _=False):
+        self.set_open(not self.opened)
+        if self.on_toggle:
+            self.on_toggle(self.opened)
 
     def set_summary(self, text: str):
         self.summary = text

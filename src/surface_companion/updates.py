@@ -33,7 +33,7 @@ def state_path() -> Path:
 
 def load() -> dict:
     s = {"enabled": False, "parts": {p: True for p in PARTS}, "last_run": 0, "force": False, "result": None,
-         "running": None}
+         "running": None, "channel": "stable"}
     try:
         saved = json.loads(state_path().read_text())
     except (OSError, ValueError):
@@ -63,6 +63,40 @@ def step(text: str, percent: int | None = None) -> None:
         save(s)
     except OSError:
         pass
+
+
+CHANNELS = ("stable", "beta")
+BETA_SOURCES = "/etc/apt/sources.list.d/surface-companion-beta.sources"
+BETA_SOURCES_TEXT = """Types: deb
+URIs: https://madmaxx636.github.io/surface-companion/apt
+Suites: beta
+Components: main
+Signed-By: /usr/share/keyrings/surface-companion-archive.gpg
+"""
+
+
+def channel() -> str:
+    c = load().get("channel")
+    return c if c in CHANNELS else "stable"
+
+
+def set_channel(name: str) -> str:
+    """Stable gets milestone releases; beta gets every build as it is made. On Debian-family systems the beta channel
+    also adds a second apt source (the "beta" suite), so apt and the software centre follow it too."""
+    global _app_cache
+    if name not in CHANNELS:
+        raise ValueError("The channel is stable or beta")
+    s = load()
+    s["channel"] = name
+    save(s)
+    _app_cache = None
+    path = sysfs.p(BETA_SOURCES)
+    if name == "beta":
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(BETA_SOURCES_TEXT)
+    else:
+        path.unlink(missing_ok=True)
+    return name
 
 
 def configure(enabled: bool | None = None, parts: dict | None = None) -> None:
@@ -194,20 +228,39 @@ def update_surface(family: str, log: Log, warnings: list[str] | None = None, nam
 
 
 def _version(text: str) -> tuple:
-    return tuple(int(x) for x in re.findall(r"\d+", text)[:3])
+    """Sorts 0.20.1~beta.2 before 0.20.1, and both after 0.20.0 (the same order apt uses)."""
+    nums = [int(x) for x in re.findall(r"\d+", re.split(r"[~-]", text.lstrip("v"), maxsplit=1)[0])[:3]]
+    nums += [0] * (3 - len(nums))
+    beta = re.search(r"(?:~|-)beta\.?(\d+)", text)
+    return tuple(nums) + ((0, int(beta.group(1))) if beta else (1, 0))
 
 
-_app_cache: tuple[float, str] | None = None
+def latest_release(chan: str, opener=urllib.request.urlopen) -> dict:
+    """The newest release for a channel: stable is GitHub's "latest" (it never counts pre-releases); beta is the newest
+    of everything, pre-releases included."""
+    if chan != "beta":
+        with opener(usbkit.RELEASE_API, timeout=30) as r:
+            return json.loads(r.read().decode())
+    with opener(usbkit.RELEASES_API + "?per_page=20", timeout=30) as r:
+        found = [x for x in json.loads(r.read().decode()) if isinstance(x, dict) and not x.get("draft")]
+    if not found:
+        raise RuntimeError("No releases were found")
+    return max(found, key=lambda x: _version(x.get("tag_name", "")))
+
+
+_app_cache: tuple[float, str, str] | None = None
 
 
 def app_status(family: str, opener=urllib.request.urlopen, now: Callable[[], float] = time.time) -> dict:
-    """Is a newer release than this one published? Looked up at most once an hour; never raises."""
+    """Is a newer release than this one published, on this channel? Looked up at most once an hour; never raises."""
     global _app_cache
-    out = {"current": __version__, "latest": "", "available": False, "installable": family == "debian", "error": ""}
+    chan = channel()
+    out = {"current": __version__, "latest": "", "available": False, "installable": family == "debian", "error": "",
+           "channel": chan}
     try:
-        if not _app_cache or now() - _app_cache[0] > 3600:
-            with opener(usbkit.RELEASE_API, timeout=15) as r:
-                _app_cache = (now(), json.loads(r.read().decode()).get("tag_name", "").lstrip("v"))
+        if not _app_cache or _app_cache[2] != chan or now() - _app_cache[0] > 3600:
+            tag = latest_release(chan, opener).get("tag_name", "").lstrip("v")
+            _app_cache = (now(), tag, chan)
         out["latest"] = _app_cache[1]
         out["available"] = bool(out["latest"]) and _version(out["latest"]) > _version(__version__)
     except Exception as e:  # noqa: BLE001 - offline is normal
@@ -220,8 +273,8 @@ def update_app(family: str, log: Log, opener=urllib.request.urlopen) -> str | No
     if family != "debian":
         return None
     step("Checking for a new Surface Companion")
-    with opener(usbkit.RELEASE_API, timeout=30) as r:
-        tag = json.loads(r.read().decode()).get("tag_name", "")
+    rel = latest_release(channel(), opener)
+    tag = rel.get("tag_name", "")
     if _version(tag) <= _version(__version__):
         return None
     CACHE.mkdir(parents=True, exist_ok=True)
@@ -233,7 +286,7 @@ def update_app(family: str, log: Log, opener=urllib.request.urlopen) -> str | No
             last[0] = pct if pct is not None else last[0]
             step(f"Downloading Surface Companion {tag.lstrip('v')}", pct)
     step(f"Downloading Surface Companion {tag.lstrip('v')}", 0)
-    name = usbkit.fetch_release_deb(CACHE, log, opener, progress)
+    name = usbkit.fetch_release_deb(CACHE, log, opener, progress, release=rel)
     step(f"Installing Surface Companion {tag.lstrip('v')}")
     _run(["apt-get", "install", "-y", str(CACHE / name)], log)
     return tag.lstrip("v")

@@ -1,6 +1,27 @@
 # Changelog
 
+## 0.20.0
+
+- **Fixes page, sorted into sections.** Fixes are grouped by what they are about (Boot, Power, Thermals, Graphics,
+  Input and so on). A section opens by itself when something in it needs attention and stays as you leave it; its
+  heading says how many fixes need attention, are in place or are optional. A search box and a filter (everything,
+  needs attention, in place, optional, information only) sit above the list, with a one-line count.
+- **Seven new fixes from the linux-surface issue tracker**, all optional and linked to the issue they came from:
+  Type Cover dead after boot or sleep (Surface Go 2 and 3), charger plug and unplug noticed late (Go 3), tilt and
+  light sensors timing out (Pro 9, Laptop Studio), the microphone key doing nothing (keyboards 045e:09ae), Bluetooth
+  failing on the SAP plugin (offered only when its log shows that), a boot crash (Pro 10) and 200 MHz throttling
+  (Laptop 3). `docs/community-fixes.md` lists what was read and what was left out, and why.
+- **Stable and Beta update channels.** About has a new "Update channel" setting. Stable (the default) only gets
+  milestone releases. Beta gets every build, hotfixes first, as pre-releases and from a new `beta` section of the apt
+  repository, which the app adds as a second apt source when you pick Beta and removes when you go back. "Update now",
+  the update banner and `apt upgrade` all follow the channel. A beta is versioned as the next release plus `~beta.N`, so
+  the stable release always replaces it. `RELEASING.md` describes how builds are cut.
+
 ## 0.19.4
+
+Milestone release. Brings together 0.18.0 to 0.19.4; each version's changes are below, newest first.
+
+### 0.19.4
 
 - **Touchpad click change from 0.19.3 removed.** Switching KDE to corner right-click and tap to click did not address
   presses that are heard but ignored, and it was hard to find and turn off. The app puts your earlier touchpad
@@ -15,7 +36,7 @@
   the PCI bus and lets the bus find it again, then reports the kernel's own lines if it still won't work. The card
   also shows in this state, not only when the chip is missing, and the driver check explains it in words.
 
-## 0.19.3
+### 0.19.3
 
 - **Fewer lost clicks.** The Home page threw away and rebuilt its banners and its "Review" buttons every 2.5 seconds, so
   a click that landed just as they were replaced did nothing and had to be repeated. They are now only rebuilt when
@@ -36,14 +57,14 @@
   mismatch that needs a restart, or a module that did not load, with the kernel's own message. The saved report now
   includes that text.
 
-## 0.19.2
+### 0.19.2
 
 - **Surface Book: "Look for the GPU again" now shows up when it should.** The page treated "the keyboard base is attached
   but the clipboard battery is too low to detach it" as "no base", so with a low clipboard battery the button was hidden
   and the automatic look after re-attaching skipped itself. It now reads that state correctly, and the button shows
   whenever there is no NVIDIA GPU and the base is not known to be detached.
 
-## 0.19.1
+### 0.19.1
 
 - **Surface Book: the GPU is looked for again after the keyboard base is put back.** When the base is re-attached and
   the NVIDIA GPU is not on the PCI bus, the background service waits for the bus to settle and asks it to look again
@@ -53,7 +74,7 @@
   This is a recovery, not a diagnosis: I could not reproduce the problem on a Surface Book, so the cause is still
   unconfirmed.
 
-## 0.19.0
+### 0.19.0
 
 - **Windows-style power modes.** A new "Power mode" card at the top of Performance & Thermals has the three choices
   Windows has (Best power efficiency, Balanced, Best performance), one for when the charger is plugged in and one for
@@ -70,7 +91,7 @@
   leave it at the kernel's default (off). Only on kernels that have it.
 - **First-run setup starts on Balanced for both**, as Windows does, unless you had already chosen a profile.
 
-## 0.18.0
+### 0.18.0
 
 - **The stress test covers the graphics chip too, and is no longer hidden in the Advanced view.** On the System test
   page, tick the CPU, pick "Built-in Intel graphics" (or "NVIDIA graphics" on a Surface Book), choose 30, 60 or 120
@@ -82,6 +103,10 @@
   instead, the result says so rather than reporting numbers for an idle chip.
 
 ## 0.17.2
+
+Milestone release. Brings together 0.16.0 to 0.17.2; each version's changes are below, newest first.
+
+### 0.17.2
 
 - **The fixes that bring a Surface close to how it runs under Windows now apply by themselves.** After first-run
   setup, the background service applies them and puts them back after updates: the Surface Book 2 CPU limit (default
@@ -104,7 +129,7 @@
 - **One failed fix no longer stops the rest of setup.** Before, a fix that needed a restart first (the Secure Boot
   key for the CPU limit) ended the run; now the remaining fixes still go ahead.
 
-## 0.17.1
+### 0.17.1
 
 - **"Update available" banner on the About page.** The app now checks GitHub for a newer release (at most once an
   hour) whether or not automatic updates are on. When one exists, the About page shows a banner with an **Update now**
@@ -112,7 +137,7 @@
   Debian). On other systems the banner points to the download page. Before this, a switched-off automatic-updates
   setting meant you never heard about new versions.
 
-## 0.17.0
+### 0.17.0
 
 - **About page.** A new About entry in the sidebar shows the app and background-service versions (and warns when
   they differ, which is what happens after an update before a restart), Python and Qt, your model, kernel, system and
@@ -131,7 +156,7 @@
   its SHA-256 matches and, where gpgv is installed, the checksum list's Ubuntu signature checks out. A copy already
   in the folder is reused. Adding the Surface setup now works with any Kubuntu 26.04 or newer, not only 26.04.
 
-## 0.16.0
+### 0.16.0
 
 - **CPU limit with Secure Boot on (Surface Book 2).** The fix needs a module signed with an enrolled key, and
   before this it simply stopped when none existed, so the CPU stayed at 1.6-1.7 GHz. Applying it now makes a signing
@@ -149,12 +174,16 @@
 
 ## 0.15.6
 
+Milestone release. Brings together 0.15.0 to 0.15.6; each version's changes are below, newest first.
+
+### 0.15.6
+
 - **Wild OS (and other Debian bases) are recognised properly.** The package was checked to install and start on a
   clean Debian 13, which Wild OS is built on. Wild OS is named in the supported list, and a Debian-based system that
   leaves `ID_LIKE` out of `/etc/os-release` is no longer treated as an unrecognised guess with a warning. Untested on
   Wild OS itself; the hardware checklist lists what to try.
 
-## 0.15.5
+### 0.15.5
 
 - **"Restart Steam to finish setup" button.** When Steam is open and some games still need the gamescope launch
   option (it can only be written while Steam is closed), the Steam card shows this button. It asks first, closes Steam,
@@ -162,7 +191,7 @@
 - The Steam card no longer tells you to restart Steam after changing a setting: changes (and switching it off) already
   apply to the next game you start. Only the one-time setup of each game waits for Steam to be closed.
 
-## 0.15.4
+### 0.15.4
 
 - **Change logs for the app and the kernel.** Software & Updates has a "What's new" card. "App changes" shows this
   app's history (the full CHANGELOG is now installed with the package). "Kernel changes" shows the linux-surface kernel's
@@ -170,13 +199,13 @@
   first shipped them, without the Arch, Fedora and other-kernel-series noise, and keeps the last list for offline use.
 - The kernel card now says when the running kernel isn't the one that starts next ("Restart to switch").
 
-## 0.15.3
+### 0.15.3
 
 - README has a screenshot of every page, taken from the running app.
 - Small layout tidy-ups: the stutter recorder and kernel cards no longer leave an empty gap, and the System test page
   shows no empty "Health check" card until a check has run.
 
-## 0.15.2
+### 0.15.2
 
 - **The graphics-chip-per-app list is folded away.** It starts closed with a one-line summary ("4 on NVIDIA, 8 on
   Intel"); opening it shows a search box and a short scrolling window instead of a page-long list.
@@ -192,7 +221,7 @@
 - Removed unused imports and variables found by a lint pass, and added the Gaming and kernel features to the README
   and the hardware test checklist.
 
-## 0.15.1
+### 0.15.1
 
 - **Lower game resolutions for gamescope.** Three new choices for the game resolution: Low (42%), Ultra performance
   (33%) and Minimum (25%), for weak graphics chips and the heaviest games. Auto mode still never goes below 50%.
@@ -200,7 +229,7 @@
   and removes their image, headers and modules. The running kernel, the one chosen to start and the two newest of each
   kind (Surface, generic) are always kept, and it refuses if removing them would take any other package along.
 
-## 0.15.0
+### 0.15.0
 
 - **Roll back to an older kernel.** Software & Updates has a new "Kernel and rolling back" card listing the installed
   kernels. "Start this one" makes GRUB start that kernel from now on (Debian and Ubuntu with GRUB); later updates still
@@ -209,13 +238,17 @@
 
 ## 0.14.6
 
+Milestone release. Brings together 0.12.0 to 0.14.6; each version's changes are below, newest first.
+
+### 0.14.6
+
 - **Surface Book 2: gamescope now starts in a clean graphics environment.** The crash note from the Book 2 shows
   gamescope still picking the GTX 1050 and failing, even with three offload settings removed and the Intel chip
   requested, so something else in Steam's environment points it at NVIDIA. Every graphics or library setting
   (`VK_*`, `MESA_*`, `LD_*`, `DRI_*`, `__NV*`, `__GLX*` and a few more) now goes to the game instead of gamescope,
   and the crash note lists what was moved, so the cause shows up if this isn't it.
 
-## 0.14.5
+### 0.14.5
 
 - **Surface Book 2: gamescope is now told which graphics chip to use.** A test on the Book 2 showed gamescope runs
   fine on its own, and crashes only when it can see the NVIDIA settings: it picks the GTX 1050, then fails to
@@ -223,7 +256,7 @@
   starts gamescope with `--prefer-vk-device` set to the chip that drives the built-in screen, so nothing in the
   environment can move it. The game inside still runs on NVIDIA.
 
-## 0.14.4
+### 0.14.4
 
 - **Surface Book 2: gamescope no longer starts on the NVIDIA chip.** Two crash reports from the Book 2 (Mafia II and
   Half-Life 2) show gamescope aborting while it starts, with the NVIDIA offload settings in its environment; the
@@ -231,7 +264,7 @@
   those settings, so it works on the chip that drives the screen, and only the game inside it is moved to NVIDIA.
   I haven't been able to try this on a Book 2.
 
-## 0.14.3
+### 0.14.3
 
 - **If gamescope crashes while starting a game, the game now starts without it.** A crash report from the Surface
   Book 2 showed gamescope aborting at start-up with NIS scaling on a hybrid-graphics laptop, which left the game not
@@ -240,7 +273,7 @@
   the one-line reason until gamescope next runs properly. A game that exits on its own, even with an error, is never
   started twice.
 
-## 0.14.2
+### 0.14.2
 
 - **Installing gamescope is sturdier, and says what went wrong.** On Debian-family systems it now waits up to five
   minutes for another package manager (Discover, an update running in the background), refreshes the package lists if
@@ -251,17 +284,26 @@
   that fails shows a message instead of doing nothing, and the card says that the size and scaler boxes are locked
   while the automatic setting is on.
 
-## 0.14.1
+### 0.14.1
 
 - **The stutter recorder now reads the built-in Intel graphics.** It records their clock against the maximum and the
   reasons the chip gives for slowing down (power limits, temperature, current limits), and names them in the report.
   On a machine with no NVIDIA chip it no longer says the game "may not have been running on" one.
 
-## 0.13.2
+### 0.14.0
+
+- Steam upscaling per game: each game starts in gamescope instead of all of Steam being wrapped.
+
+### 0.13.3
+
+- Steam upscaling: gamescope's console session is hidden from Steam in normal-window mode (second attempt).
+
+### 0.13.2
 
 - **Fixed: "Normal Steam window" still opened Big Picture.** gamescope's Steam integration switch (`-e`), which makes
   Steam open in Big Picture, is now only used in Big Picture mode.
-## 0.13.1
+
+### 0.13.1
 
 - **Steam upscaling has an automatic mode, on by default.** It looks at the graphics chip (NVIDIA generation, or the
   built-in Intel graphics) and the screen's size, and picks the game resolution and FSR scaling for them, the way
@@ -273,7 +315,8 @@
 - **The open window restarts itself after an update.** Once the package manager has finished and the installed
   version differs from the one running, the app restarts into the new version (back in the tray if it was hidden).
   A copy run from a source checkout is never restarted.
-## 0.13.0
+
+### 0.13.0
 
 - **Steam in gamescope, with FSR for every game (opt-in).** Cores & graphics has a new "Steam with upscaling"
   card, and the Fixes page has matching fixes (one installs gamescope). When on, Steam's menu entry starts Steam
@@ -285,12 +328,13 @@
   (links like steam://rungameid still work), when already inside gamescope, and for a silent tray start. Works
   together with the graphics-chip choice (NVIDIA runs gamescope and the game). Flatpak Steam isn't covered. Not run
   on real hardware yet.
-## 0.12.1
+
+### 0.12.1
 
 - **CPU current limit fix now defaults to 35 W** (was 30 W). You can still pick 15 to 40 W. If you applied it at 30 W,
   it stays at 30 W until you undo it and apply it again.
 
-## 0.12.0
+### 0.12.0
 
 Not run on a real Surface Book 2 yet; see [the hardware checklist](docs/HARDWARE-TESTS.md).
 
@@ -311,13 +355,18 @@ Not run on a real Surface Book 2 yet; see [the hardware checklist](docs/HARDWARE
     "unrecognized MSR write" warning.
   - Known gap: that bits 12:0 hold the limit comes from the Linux RAPL driver, and the lock bit (31) is a precaution;
     the public Intel manual does not document this register.
+
 ## 0.11.1
+
+Milestone release. Brings together 0.10.0 to 0.11.1; each version's changes are below, newest first.
+
+### 0.11.1
 
 - **Updates from the app store:** installing this package adds the project's signed update repository, so Discover or
   GNOME Software offers new versions with your other updates (Ubuntu, Kubuntu and Debian). Remove
   `/etc/apt/sources.list.d/surface-companion.sources` if you'd rather not.
 
-## 0.11.0
+### 0.11.0
 
 The NVIDIA, Surface Book, Fedora and Arch parts are covered by automated tests but have not been run on real
 hardware yet. See [the hardware checklist](docs/HARDWARE-TESTS.md).
@@ -353,7 +402,7 @@ hardware yet. See [the hardware checklist](docs/HARDWARE-TESTS.md).
   what is holding it back. Where the GPU allows it, an optional clock offset in 15 MHz steps with Reset. Nothing is
   overclocked unless you set it.
 
-## 0.10.0
+### 0.10.0
 
 - **One password, no more prompts:** a new switch under Software & Updates stops the app asking for your password
   before system changes. It asks once to turn on, and the first-login setup from the install drive turns it on for
@@ -365,6 +414,10 @@ hardware yet. See [the hardware checklist](docs/HARDWARE-TESTS.md).
 
 ## 0.9.1
 
+Milestone release. Brings together 0.5.0 to 0.9.1; each version's changes are below, newest first.
+
+### 0.9.1
+
 Automatic updates now touch Surface parts only.
 
 - **Automatic updates** update only Surface Companion and the linux-surface packages you have installed (kernel,
@@ -373,7 +426,7 @@ Automatic updates now touch Surface parts only.
   carries over to the new "linux-surface packages" switch. On Arch nothing is upgraded on its own, because updating
   some packages without the rest is a partial upgrade.
 
-## 0.9.0
+### 0.9.0
 
 Thermal limits, and a fix for waking from sleep.
 
@@ -384,7 +437,7 @@ Thermal limits, and a fix for waking from sleep.
 - Fixed in 0.8.0: after waking from sleep the service failed before restoring your saved settings or checking for
   updates.
 
-## 0.8.0
+### 0.8.0
 
 Automatic updates and a high-temperature warning.
 
@@ -396,7 +449,7 @@ Automatic updates and a high-temperature warning.
   refreshed afterwards. A software source that fails to refresh is skipped and named instead of blocking the rest.
 - **High temperature warning:** a notification when the CPU stays at 90 °C or more for a minute.
 
-## 0.7.0
+### 0.7.0
 
 A Plasma widget, and a tray icon that works on Wayland.
 
@@ -410,7 +463,7 @@ A Plasma widget, and a tray icon that works on Wayland.
 - Only one window: starting the app again, or using the widget's buttons, brings the running window forward.
   `surface-companion --page NAME` opens a page.
 
-## 0.6.0
+### 0.6.0
 
 The tray icon gets readings and a quick panel, and the GPU temperature is shown.
 
@@ -421,7 +474,7 @@ The tray icon gets readings and a quick panel, and the GPU temperature is shown.
   performance mode buttons, the keyboard backlight, a recent temperature graph and, on a Surface Book, a Detach button
   (it uses the same GPU-in-use check and confirmation as the Book page). Double-click opens the full window.
 
-## 0.5.0
+### 0.5.0
 
 Surface Book 2 extras, and a way to carry the Surface kernel to a fresh install.
 
@@ -458,16 +511,20 @@ Surface Book 2 extras, and a way to carry the Surface kernel to a fresh install.
 
 ## 0.4.3
 
+Milestone release. Brings together 0.3.0 to 0.4.3; each version's changes are below, newest first.
+
+### 0.4.3
+
 - The Surface Laptop 3 webcam advice now says the camera tops out at 640×480 without MJPEG and gives 1280×720
   only as MJPEG (checked with ffmpeg on a Surface Laptop 3), and where to pick MJPEG in OBS and ffmpeg.
 
-## 0.4.2
+### 0.4.2
 
 - "Keyboard doesn't wake the device" now says that battery and charger updates will wake the device too.
 - When "Prevent battery/charger wakeups during sleep" is applied by a udev rule you wrote, the keyboard fix's
   conflict message names that file instead of telling you to undo a fix the app didn't apply.
 
-## 0.4.1
+### 0.4.1
 
 - **New fix, Prevent battery/charger wakeups during sleep (optional):** on Surfaces whose keyboard hangs off the
   Surface Aggregator, battery and charger status events fire its wake interrupt (IRQ 14 on a Surface Laptop 3) and end
@@ -479,7 +536,7 @@ Surface Book 2 extras, and a way to carry the Surface kernel to a fresh install.
   source back on. It turns on the same wake source and is now marked as conflicting while the new fix is applied;
   applying the new fix removes its rule.
 
-## 0.4.0
+### 0.4.0
 
 ### Automatic fixes and repair after updates
 
@@ -614,7 +671,7 @@ fix a minute after start, the apt hook started the repair unit, and turning keyb
 back by the repair unit. Everything else, including every fix for other models, is covered by unit tests with fake
 hardware only. The pacman and kernel-install hooks and the per-user login run have not been run on a real system.
 
-## 0.3.0
+### 0.3.0
 
 - **System test** page. A read-only health check of 18 things (Surface kernel, Surface Aggregator, keyboard and
   touchpad, touchscreen and pen service, brightness, performance profiles, battery health, temperatures and throttling,
@@ -639,6 +696,10 @@ hardware only. The pacman and kernel-install hooks and the per-user login run ha
 
 ## 0.2.2
 
+Milestone release. Brings together 0.2.0 to 0.2.2; each version's changes are below, newest first.
+
+### 0.2.2
+
 - **System option everywhere the app can override something.** "System" means the app does not control it and
   gives back anything it changed.
   - Performance profile: new System choice (selected by default) and an Automatic choice with one profile for
@@ -655,7 +716,7 @@ hardware only. The pacman and kernel-install hooks and the per-user login run ha
   starts when you set a timeout, keeps nothing but the time of the last event, and never records what you type.
   Untested on real hardware (needs a Surface with a controllable keyboard backlight).
 
-## 0.2.1
+### 0.2.1
 
 - NVIDIA graphics driver install for devices with a discrete NVIDIA GPU (Surface Book, Laptop Studio), on the Software
   page and the Surface Book page. It uses only distribution packages and the DKMS build, because linux-surface is a
@@ -664,7 +725,7 @@ hardware only. The pacman and kernel-install hooks and the per-user login run ha
   third-party RPM Fusion repository. With Secure Boot on, the install opens in a terminal so you can answer the key
   prompts. It shows the commands and notes first. Untested on real NVIDIA hardware.
 
-## 0.2.0
+### 0.2.0
 
 - First-run setup: scans the device step by step (device, system, kernel, touch/pen/camera, fixes, updates), shows
   what you have, which linux-surface kernel is running, installed and available (and the newest published release),

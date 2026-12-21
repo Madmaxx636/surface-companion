@@ -111,7 +111,7 @@ def test_old_settings_carry_over_and_flatpak_and_firmware_are_gone(env):
 def test_app_updates_only_to_a_newer_release(env, monkeypatch):
     release = lambda tag: (lambda url, timeout=0: io.BytesIO(('{"tag_name": "%s"}' % tag).encode()))
     assert updates.update_app("debian", lambda _: None, release("v0.0.1")) is None
-    monkeypatch.setattr(updates.usbkit, "fetch_release_deb", lambda d, log, opener, progress=None: "x.deb")
+    monkeypatch.setattr(updates.usbkit, "fetch_release_deb", lambda d, log, opener, progress=None, release=None: "x.deb")
     monkeypatch.setattr(updates, "CACHE", updates.state_path().parent / "cache")
     assert updates.update_app("debian", lambda _: None, release("v99.0.0")) == "99.0.0"
     assert _mine(env)[-1][:3] == ["apt-get", "install", "-y"]
@@ -163,3 +163,39 @@ def test_app_status_says_when_a_newer_release_exists_and_survives_being_offline(
         raise OSError("no network")
     st = updates.app_status("fedora", offline)
     assert st["available"] is False and "no network" in st["error"] and st["installable"] is False
+
+
+# ---------------------------------------------------------------- stable and beta channels
+
+def test_beta_versions_sort_before_their_release_and_after_the_one_before():
+    v = updates._version
+    assert v("0.20.0") < v("0.20.1~beta.1") < v("0.20.1~beta.2") < v("0.20.1") < v("0.21.0~beta.1")
+    assert v("v0.20.1-beta.3") == v("0.20.1~beta.3") and v("0.19.4") < v("0.20.0")
+
+
+def _releases(*tags):
+    body = json.dumps([{"tag_name": t, "draft": False} for t in tags])
+    return lambda url, timeout=0: io.BytesIO(body.encode())
+
+
+def test_channel_defaults_to_stable_and_beta_writes_and_removes_its_apt_source(env, root):
+    assert updates.channel() == "stable"
+    updates.set_channel("beta")
+    assert updates.channel() == "beta"
+    assert "Suites: beta" in (root / "etc/apt/sources.list.d/surface-companion-beta.sources").read_text()
+    updates.set_channel("stable")
+    assert updates.channel() == "stable" and not (root / "etc/apt/sources.list.d/surface-companion-beta.sources").exists()
+    with pytest.raises(ValueError):
+        updates.set_channel("nightly")
+
+
+def test_beta_offers_the_newest_build_and_stable_ignores_prereleases(env, monkeypatch):
+    from surface_companion import __version__
+    major = "99.0.0"
+    monkeypatch.setattr(updates, "_app_cache", None)
+    updates.set_channel("beta")
+    st = updates.app_status("debian", _releases(f"v{major}~beta.2".replace("~", "-"), "v98.0.0", f"v{major}-beta.1"))
+    assert st["channel"] == "beta" and st["latest"] == "99.0.0-beta.2" and st["available"] is True
+    updates.set_channel("stable")                                           # switching forgets the beta answer
+    st = updates.app_status("debian", lambda url, timeout=0: io.BytesIO(b'{"tag_name": "v%s"}' % __version__.encode()))
+    assert st["channel"] == "stable" and st["available"] is False and st["latest"] == __version__

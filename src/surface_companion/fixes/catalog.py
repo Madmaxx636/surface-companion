@@ -13,7 +13,7 @@ from .. import sysfs
 from ..device import REBOOT_PCI_MODELS, MARVELL_MODELS, INTEL_12TH, PINCTRL_ICELAKE, PINCTRL_TIGERLAKE
 from ..hw import bluetooth, camera as hwcamera, sleep as _sleep, wireless
 from ..pkg import planner as _planner
-from . import baseset, steam, dgpu, general, memory, models, pl4, virtualcam
+from . import baseset, steam, dgpu, general, memory, models, pl4, community, virtualcam
 from . import bootloader
 from .base import Ctx, Fix, Log, is_managed, remove_managed, sh, write_managed
 
@@ -1178,5 +1178,6 @@ def build() -> list[Fix]:
             steps="Turn Secure Boot off, or sign the NVIDIA module and enrol your key, then reinstall the driver."),
         *pl4.fixes(),
         *models.fixes(),
+        *community.fixes(),
         *models.advisories(),
     ]

@@ -107,7 +107,7 @@ Or build the package yourself:
 ```
 
 ```bash
-sudo apt install ./dist/surface-companion_0.19.4_all.deb
+sudo apt install ./dist/surface-companion_0.20.0_all.deb
 ```
 
 Any distribution: the install script.
@@ -118,6 +118,18 @@ sudo ./install.sh
 
 Needs Python 3, PyGObject, PyQt6 and polkit; the script installs them with apt, dnf, pacman or zypper unless you pass
 `--no-deps`. `sudo ./install.sh --uninstall` removes it.
+
+## Update channels
+
+- **Stable** (the default) gets milestone releases: builds that were tested and checked together.
+- **Beta** gets every build as it is made, hotfixes first. Betas are marked as pre-releases on GitHub and can have
+  rough edges. A beta is versioned as the next release plus a tag (for example `0.20.1~beta.3`), so the stable
+  `0.20.1` always replaces it.
+
+Switch under About, "Update channel". On Debian-family systems the beta channel also adds an apt source
+(`/etc/apt/sources.list.d/surface-companion-beta.sources`, the `beta` suite), so `apt upgrade` and the software centre
+follow it. Going back to Stable removes that source; the installed beta stays until a stable release is newer.
+See `RELEASING.md` for how builds are cut.
 
 ## How it works
 

@@ -16,7 +16,7 @@ from .dialogs import ChangelogDialog, confirm, confirm_risk, notify
 from . import prefs
 from .. import changelog, errorlog, handson as hands, updates
 from ..hw import throttle
-from .widgets import (Banner, Card, ChoiceGroup, Pill, Row, SliderRow, Sparkline, Toggle, button, label, separator)
+from .widgets import (Banner, Card, ChoiceGroup, Collapsible, Pill, Row, SliderRow, Sparkline, Toggle, button, label, separator)
 
 
 class Page(QWidget):
@@ -1243,6 +1243,23 @@ class FixesPage(Page):
         self.auto_card.add(self.auto_now)
         self.body.addWidget(self.auto_card)
         self._auto = {}
+        bar = QHBoxLayout()
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Search fixes")
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(lambda _: self.render(self._fixes))
+        self.view_filter = QComboBox()
+        for key, name in self.FILTERS:
+            self.view_filter.addItem(name, key)
+        self.view_filter.activated.connect(lambda _: self.render(self._fixes))
+        bar.addWidget(self.search, 1)
+        bar.addWidget(self.view_filter)
+        self.body.addLayout(bar)
+        self.summary = label("", "muted")
+        self.body.addWidget(self.summary)
+        self._open_cats: set[str] = set()
+        self._closed_cats: set[str] = set()
+        self.fix_widgets: dict[str, QWidget] = {}
         self.list = QVBoxLayout()
         self.list.setSpacing(12)
         self.body.addLayout(self.list)
@@ -1302,12 +1319,35 @@ class FixesPage(Page):
     def _keep(self, f, on: bool):
         self.b.call("set_fix_keep", {"id": f["id"], "keep": on}, ok=lambda _: self.on_show(), err=self.win.toast)
 
+    # Fixes are grouped by what they are about. A section opens by itself when something in it needs attention.
+    CATEGORY_ORDER = ("Boot", "Power", "Performance", "Thermals", "Sleep", "Graphics", "Surface Book", "Input", "Touch",
+                      "Audio", "Camera", "Wi-Fi", "Network", "Memory", "Packages")
+    FILTERS = (("all", "Everything"), ("attention", "Needs attention"), ("applied", "In place"),
+               ("optional", "Optional"), ("info", "Information only"))
+
+    @staticmethod
+    def bucket(f: dict) -> str:
+        """attention | applied | info | optional: what the person should make of this fix."""
+        if f.get("failed") or f["status"] == "conflict":
+            return "attention"
+        if f["status"] == "applied":
+            return "applied"
+        if f["level"] == "advisory" or not f["applicable"]:
+            return "info"
+        return "attention" if f["level"] == "recommended" else "optional"
+
+    def _toggled(self, cat: str, opened: bool):
+        (self._open_cats.add if opened else self._open_cats.discard)(cat)
+        (self._closed_cats.discard if opened else self._closed_cats.add)(cat)
+
     def render(self, fx):
         self._fixes = fx
         self._choice_boxes = {}
+        self.fix_widgets = {}
         while self.list.count():
             w = self.list.takeAt(0).widget()
             if w:
+                w.setParent(None)
                 w.deleteLater()
         hidden = 0
         if not self.win.advanced:
@@ -1315,70 +1355,104 @@ class FixesPage(Page):
                      # the Home page sends people here for this one, so Simple view has to show it
                      or (f["id"] == "platform-profile-driver" and f["status"] == "available")]
             hidden = len(fx) - len(shown)
-            fx_all, fx = fx, shown
+            fx = shown
         self.hidden_note.setVisible(bool(hidden))
         self.hidden_note.setText(f"{hidden} more optional or informational fix{'es' if hidden != 1 else ''} "
                                  "hidden. Switch to Advanced view (bottom left) to see everything.")
+        counts = {k: sum(1 for f in fx if self.bucket(f) == k) for k, _ in self.FILTERS[1:]}
+        self.summary.setText(f"{counts['attention']} need attention · {counts['applied']} in place · "
+                             f"{counts['optional']} optional · {counts['info']} information only" if fx else "")
+        want, text = self.view_filter.currentData(), self.search.text().strip().lower()
+        searching = bool(text) or want != "all"
+        fx = [f for f in fx if (want == "all" or self.bucket(f) == want)
+              and (not text or text in f"{f['title']} {f['summary']} {f['category']}".lower())]
         self.empty.setVisible(not fx and not hidden)
-        order = {"recommended": 0, "optional": 1, "advisory": 2}
-        def done(f):
-            return f["status"] == "applied" and not f.get("failed")
-        for f in sorted(fx, key=lambda f: (done(f), order[f["level"]], f["title"])):
-            c = Card()
-            head = QHBoxLayout()
-            head.addWidget(label(f["title"], "h2"), 1)
-            applied = f["status"] == "applied"
-            if f["status"] == "conflict":
-                head.addWidget(Pill("Conflicts", "warn"))
-            elif f.get("failed"):
-                head.addWidget(Pill("Failed", "bad"))
-            elif f["level"] != "advisory":
-                if not applied:
-                    head.addWidget(Pill("Not applied", "muted"))
-                head.addWidget(Pill("Applied" if applied else LEVEL[f["level"]][0],
-                                    "good" if applied else LEVEL[f["level"]][1]))
-            else:
-                head.addWidget(Pill("Info", "warn"))
-            c.add_layout(head)
-            compact = done(f)
-            if compact:                                  # done: the title is enough, details on hover
-                c.setToolTip(f["summary"])
-            else:
-                c.add(label(f["summary"], "muted"))
-            if f.get("failed"):
-                c.add(label(f"Last attempt: {f['failed']}"))
-            if f.get("note"):
-                c.add(label(f["note"]))
-            if f["steps"] and not compact:
-                c.add(label(f["steps"]))
-            row = QHBoxLayout()
-            if f["applicable"] and not applied and f["status"] != "conflict":
-                if f.get("choices"):
-                    box = QComboBox()
-                    for ch in f["choices"]:
-                        box.addItem(ch["label"], ch["id"])
-                    self._choice_boxes[f["id"]] = box
-                    row.addWidget(box)
-                row.addWidget(button("Apply", "primary", lambda fx=f: self.apply(fx)))
-            if applied and f["revertable"]:
-                row.addWidget(button("Undo", on_click=lambda fx=f: self.revert(fx)))
-            if f["applicable"] and f["level"] == "optional" and f["status"] in ("available", "applied"):
-                kb = QCheckBox("Keep applied")
-                kb.setToolTip("Apply this fix automatically for everyone, and put it back if an update undoes it.")
-                kb.setChecked(f["id"] in (self._auto.get("keep") or []))
-                kb.toggled.connect(lambda on, fx=f: self._keep(fx, on))
-                row.addWidget(kb)
-            if f["id"] in (self._auto.get("declined") or []) and f["level"] == "recommended" and not applied:
-                row.addWidget(label("Undone by hand: not applied automatically", "muted"))
-            row.addStretch(1)
-            if not compact:
-                lk = QLabel(f"<a href='{f['source']}'>Source</a>")
-                lk.setOpenExternalLinks(True)
-                row.addWidget(lk)
-            if f["reboot"] and not compact:
-                row.addWidget(label("Needs a restart", "muted"))
-            c.add_layout(row)
-            self.list.addWidget(c)
+        self.empty.setText("Nothing matches." if searching else "No known fixes apply to this device.")
+        cats = {}
+        for f in fx:
+            cats.setdefault(f["category"], []).append(f)
+        order = {c: i for i, c in enumerate(self.CATEGORY_ORDER)}
+        rank = {"attention": 0, "optional": 1, "info": 2, "applied": 3}
+        for cat in sorted(cats, key=lambda c: (order.get(c, len(order)), c)):
+            items = sorted(cats[cat], key=lambda f: (rank[self.bucket(f)], f["level"] != "recommended", f["title"]))
+            n = {k: sum(1 for f in items if self.bucket(f) == k) for k in rank}
+            bits = ([f"{n['attention']} need attention"] if n["attention"] else []) + \
+                   ([f"{n['applied']} in place"] if n["applied"] else []) + \
+                   ([f"{n['optional']} optional"] if n["optional"] else []) + \
+                   ([f"{n['info']} info"] if n["info"] else [])
+            card = Card()
+            fold = Collapsible(cat, f"{cat}   ·   " + ", ".join(bits))
+            opened = searching or cat in self._open_cats or (n["attention"] and cat not in self._closed_cats)
+            fold.set_open(bool(opened))
+            fold.on_toggle = lambda on, c=cat: self._toggled(c, on)
+            for i, f in enumerate(items):
+                if i:
+                    fold.body_lay.addWidget(separator())
+                w = self._fix_item(f)
+                self.fix_widgets[f["id"]] = w
+                fold.body_lay.addWidget(w)
+            card.add(fold)
+            self.list.addWidget(card)
+
+    def _fix_item(self, f: dict) -> QWidget:
+        box = QWidget()
+        col = QVBoxLayout(box)
+        col.setContentsMargins(0, 6, 0, 6)
+        col.setSpacing(5)
+        done = f["status"] == "applied" and not f.get("failed")
+        head = QHBoxLayout()
+        head.addWidget(label(f["title"], "h2"), 1)
+        applied = f["status"] == "applied"
+        if f["status"] == "conflict":
+            head.addWidget(Pill("Conflicts", "warn"))
+        elif f.get("failed"):
+            head.addWidget(Pill("Failed", "bad"))
+        elif f["level"] != "advisory":
+            if not applied:
+                head.addWidget(Pill("Not applied", "muted"))
+            head.addWidget(Pill("Applied" if applied else LEVEL[f["level"]][0],
+                                "good" if applied else LEVEL[f["level"]][1]))
+        else:
+            head.addWidget(Pill("Info", "warn"))
+        col.addLayout(head)
+        if done:                                         # done: the title is enough, details on hover
+            box.setToolTip(f["summary"])
+        else:
+            col.addWidget(label(f["summary"], "muted"))
+        if f.get("failed"):
+            col.addWidget(label(f"Last attempt: {f['failed']}"))
+        if f.get("note"):
+            col.addWidget(label(f["note"]))
+        if f["steps"] and not done:
+            col.addWidget(label(f["steps"]))
+        row = QHBoxLayout()
+        if f["applicable"] and not applied and f["status"] != "conflict":
+            if f.get("choices"):
+                combo = QComboBox()
+                for ch in f["choices"]:
+                    combo.addItem(ch["label"], ch["id"])
+                self._choice_boxes[f["id"]] = combo
+                row.addWidget(combo)
+            row.addWidget(button("Apply", "primary", lambda _=False, fx=f: self.apply(fx)))
+        if applied and f["revertable"]:
+            row.addWidget(button("Undo", on_click=lambda _=False, fx=f: self.revert(fx)))
+        if f["applicable"] and f["level"] == "optional" and f["status"] in ("available", "applied"):
+            kb = QCheckBox("Keep applied")
+            kb.setToolTip("Apply this fix automatically for everyone, and put it back if an update undoes it.")
+            kb.setChecked(f["id"] in (self._auto.get("keep") or []))
+            kb.toggled.connect(lambda on, fx=f: self._keep(fx, on))
+            row.addWidget(kb)
+        if f["id"] in (self._auto.get("declined") or []) and f["level"] == "recommended" and not applied:
+            row.addWidget(label("Undone by hand: not applied automatically", "muted"))
+        row.addStretch(1)
+        if not done:
+            lk = QLabel(f"<a href='{f['source']}'>Source</a>")
+            lk.setOpenExternalLinks(True)
+            row.addWidget(lk)
+        if f["reboot"] and not done:
+            row.addWidget(label("Needs a restart", "muted"))
+        col.addLayout(row)
+        return box
 
     def _run(self, f, action, options=None):
         if f["scope"] == "user":
@@ -2232,6 +2306,14 @@ class AboutPage(Page):
         self.app_card.add_layout(ar)
         self.app_card.add(label("An unofficial, community-made app. It is not made or supported by Microsoft. "
                                 "Source code, issues and releases: https://github.com/Madmaxx636/surface-companion", "muted"))
+        self.channel_box = QComboBox()
+        self.channel_box.addItem("Stable (milestone releases)", "stable")
+        self.channel_box.addItem("Beta (every fix as it is made)", "beta")
+        self.channel_box.activated.connect(self._channel_picked)
+        self.channel_row = Row("Update channel", "Stable only gets releases that have been tested and checked. Beta "
+                               "gets every build, hotfixes first, and can have rough edges.", self.channel_box)
+        self.app_card.add(separator())
+        self.app_card.add(self.channel_row)
         self.body.addWidget(self.app_card)
 
         self.sys_card = Card("This computer")
@@ -2287,7 +2369,16 @@ class AboutPage(Page):
         self.b.call("get_software", ok=self._got_software, err=lambda m: None)
         self.refresh_bug_status()
 
+    def _channel_picked(self, i: int):
+        chan = self.channel_box.itemData(i)
+        self.b.call("set_update_channel", {"channel": chan},
+                    ok=lambda _: (self.win.toast("Update channel: " + ("Beta" if chan == "beta" else "Stable")),
+                                  self.b.call("app_update_status", ok=self._got_newer, err=lambda m: None)),
+                    err=lambda m: self.win.toast(f"Could not change the update channel: {m}"))
+
     def _got_newer(self, d: dict):
+        if isinstance(d, dict) and d.get("channel"):
+            self.channel_box.setCurrentIndex(max(0, self.channel_box.findData(d["channel"])))
         if not isinstance(d, dict) or not d.get("available"):
             self.newer.hide()
             return

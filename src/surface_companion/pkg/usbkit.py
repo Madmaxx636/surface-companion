@@ -20,7 +20,8 @@ from .. import device as device_mod
 from . import catalog, distro as dist, planner
 
 REPO = "Madmaxx636/surface-companion"
-RELEASE_API = f"https://api.github.com/repos/{REPO}/releases/latest"
+RELEASES_API = f"https://api.github.com/repos/{REPO}/releases"
+RELEASE_API = RELEASES_API + "/latest"
 FAMILIES = {"debian": "Debian, Ubuntu and derivatives", "fedora": "Fedora", "arch": "Arch and derivatives"}
 DEFAULT_IDS = {"debian": "ubuntu", "fedora": "fedora", "arch": "arch"}
 MODELS = ["Surface Book 2", "Surface Book 3", "Surface Book", "Surface Laptop", "Surface Laptop 2", "Surface Laptop 3",
@@ -181,10 +182,13 @@ disk-unlock screen" fix does this after install.
 
 # ------------------------------------------------------------------ the release .deb
 
-def fetch_release_deb(dest: Path, log: Log, opener=urllib.request.urlopen, progress=None) -> str:
-    """Download the newest release's .deb and its .sha256 and check them against each other. Returns the file name."""
-    with opener(RELEASE_API, timeout=30) as r:
-        rel = json.loads(r.read().decode())
+def fetch_release_deb(dest: Path, log: Log, opener=urllib.request.urlopen, progress=None, release=None) -> str:
+    """Download a release's .deb (the newest stable one unless `release` is given) and its .sha256 and check them
+    against each other. Returns the file name."""
+    if release is None:
+        with opener(RELEASE_API, timeout=30) as r:
+            release = json.loads(r.read().decode())
+    rel = release
     assets = {a["name"]: a["browser_download_url"] for a in rel.get("assets", [])}
     deb = next((n for n in assets if re.fullmatch(r"surface-companion_[\w.+~-]+_all\.deb", n)), None)
     if not deb or deb + ".sha256" not in assets:

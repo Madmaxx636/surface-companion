@@ -524,6 +524,9 @@ def build(settings: Settings) -> dict[str, Action]:
     def app_update_status(a):
         return updates.app_status(get_distro().family)
 
+    def set_update_channel(a):
+        return updates.set_channel(str(a.get("channel", "")))
+
     def install_app_update(a):
         if get_distro().family != "debian":
             raise ValueError("Installing the app from here works on Ubuntu, Kubuntu and Debian. Download the release instead.")
@@ -684,6 +687,7 @@ def build(settings: Settings) -> dict[str, Action]:
         "get_about": Action(POLKIT_READ, get_about),
         "app_update_status": Action(POLKIT_READ, app_update_status),
         "install_app_update": Action(POLKIT_ADMIN, install_app_update),
+        "set_update_channel": Action(POLKIT_ADMIN, set_update_channel),
         "get_errors": Action(POLKIT_READ, lambda a: errorlog.entries()),
         "clear_errors": Action(POLKIT_ADMIN, lambda a: errorlog.clear()),
         "get_kernels": Action(POLKIT_READ, lambda a: kernels.state()),

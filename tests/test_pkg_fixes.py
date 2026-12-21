@@ -977,3 +977,51 @@ def test_touchpad_pressure_quirk_is_optional_added_and_removed_cleanly(root):
     assert fx.detect(c) == "available"
     sls = Ctx(mkdev("Surface Laptop Studio"), mkdistro("ubuntu", "debian"))
     assert "touchpad-pressure" not in [r["id"] for r in evaluate(sls)]
+
+
+# ---------------------------------------------------------------- fixes from the linux-surface issue tracker
+
+def _ctx(model, family="tablet"):
+    return Ctx(mkdev(model), mkdistro("ubuntu", "debian"))
+
+
+def _ids(model):
+    return {r["id"] for r in evaluate(_ctx(model))}
+
+
+def test_issue_tracker_fixes_only_appear_on_the_models_they_were_reported_for(root, monkeypatch):
+    from surface_companion.fixes import bootloader
+    monkeypatch.setattr(bootloader, "can_manage", lambda: True)
+    put(root, "/sys/class/power_supply/ACAD/online", "1")
+    put(root, "/sys/bus/iio/devices/iio:device0/name", "accel_3d")
+    put(root, "/proc/bus/input/devices", "I: Bus=0019 Vendor=045e Product=09ae Version=0000\nN: Name=\"Microsoft Surface 045E:09AE Keyboard\"\n")
+    assert {"go3-ac-notify", "go-usb-cover-quirk", "micmute-key"} <= _ids("Surface Go 3")
+    assert "sensors-on-change" not in _ids("Surface Go 3") and "sl3-ignore-ppc" not in _ids("Surface Go 3")
+    assert "sensors-on-change" in _ids("Surface Pro 9") and "go3-ac-notify" not in _ids("Surface Pro 9")
+    assert "sl3-ignore-ppc" in _ids("Surface Laptop 3") and "sp10-ucsi-hid" in _ids("Surface Pro 10")
+    assert "sp10-ucsi-hid" not in _ids("Surface Pro 9")
+
+
+def test_go3_charger_fix_writes_a_rule_and_a_script_and_removes_both(root, monkeypatch):
+    from surface_companion.fixes import community
+    cmds = []
+    monkeypatch.setattr(sysfs, "run", lambda argv, **k: cmds.append(list(argv)) or subprocess.CompletedProcess(argv, 0, "", ""))
+    fx = next(f for f in community.fixes() if f.id == "go3-ac-notify")
+    c = _ctx("Surface Go 3")
+    assert fx.detect(c) == "available"
+    fx.apply(c, lambda m: None)
+    rule = (root / "etc/udev/rules.d/99-surface-go3-ac-notify.rules").read_text()
+    script = root / "usr/local/sbin/surface-go3-ac-notify"
+    assert "KERNEL==\"BAT1\"" in rule and script.read_text().splitlines()[0] == "#!/bin/sh" and script.stat().st_mode & 0o111
+    assert fx.detect(c) == "applied" and ["udevadm", "control", "--reload"] in cmds
+    fx.revert(c, lambda m: None)
+    assert fx.detect(c) == "available" and not script.exists()
+
+
+def test_bluetooth_sap_fix_is_only_offered_when_the_log_shows_the_failure(root, monkeypatch):
+    log = {"text": ""}
+    put(root, "/usr/lib/bluetooth/bluetoothd", "")
+    monkeypatch.setattr(sysfs, "run", lambda argv, **k: subprocess.CompletedProcess(argv, 0, log["text"], ""))
+    assert "bluetooth-no-sap" not in _ids("Surface Pro 7")
+    log["text"] = "bluetoothd[1]: Failed to init sap plugin\n"
+    assert "bluetooth-no-sap" in _ids("Surface Pro 7")

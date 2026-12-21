@@ -16,6 +16,7 @@ from .base import Ctx, Fix, Log, is_managed, remove_managed, sh, write_managed
 
 WIKI = "https://github.com/linux-surface/linux-surface/wiki/"
 UNTESTED = " Untested on hardware: from a user report on the wiki."
+UNTESTED_ISSUE = " Untested here: from a report in the linux-surface issue tracker; the issue is linked."
 
 SP9 = ("Surface Pro 9",)
 SP10 = ("Surface Pro 10",)

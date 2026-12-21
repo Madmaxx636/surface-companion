@@ -116,10 +116,10 @@ def test_simple_view_hides_optional_fixes_and_says_so(root, monkeypatch):
            "status": "available", "scope": "system", "reboot": False, "revertable": True, "steps": "", "applicable": True, "note": ""}]
     page = w.pages["fixes"]
     page.render(fx)
-    assert page.list.count() == 1 and page.hidden_note.isVisibleTo(page.window()) is not None
+    assert list(page.fix_widgets) == ["a"] and page.hidden_note.isVisibleTo(page.window()) is not None
     assert "1 more optional" in page.hidden_note.text()
     w.set_advanced(True)
-    assert page.list.count() == 2 and page.hidden_note.isHidden()
+    assert sorted(page.fix_widgets) == ["a", "b"] and page.hidden_note.isHidden()
     w.tray = None
     w.timer.stop()
     w.close()
@@ -571,13 +571,13 @@ def test_fixes_page_shows_conflicts_without_an_apply_button_and_the_software_pag
           "level": "recommended", "status": "conflict", "scope": "system", "reboot": False, "revertable": True, "steps": "",
           "applicable": True, "note": "Conflicts with “Closing the lid wakes a sleeping device”, which is applied. Undo that one first."}
     page.render([fx])
-    card = page.list.itemAt(0).widget()
+    card = page.fix_widgets["gpe-lid-wake"]
     labels = [lb.text() for lb in card.findChildren(QLabel)]
     assert "Conflicts" in labels and any("Undo that one first" in t for t in labels)
     assert [b.text() for b in card.findChildren(QPushButton)] == []                 # no Apply, no Undo
     fx2 = dict(fx, id="x", status="available", note="")
     page.render([fx2])
-    assert [b.text() for b in page.list.itemAt(0).widget().findChildren(QPushButton)] == ["Apply"]
+    assert [b.text() for b in page.fix_widgets["x"].findChildren(QPushButton)] == ["Apply"]
     sw = w.pages["software"]
     data = {"distro": {"name": "Ubuntu", "family": "debian", "immutable": False},
             "system": {"kernel": "k", "surface_kernel": True, "repo": True, "secure_boot": "enabled", "tlp": False},
@@ -893,6 +893,14 @@ def test_about_page_shows_versions_fixes_and_flags_an_old_service():
     text = page.version_text()
     assert "Surface kernel: 7.3.9-2" in text and "fix b: available" in text and "Surface Book 2" in text
     assert "Unused" not in text
+    replies["app_update_status"] = {"current": __version__, "latest": __version__, "available": False,
+                                    "installable": True, "channel": "beta"}
+    page.on_show()
+    assert page.channel_box.currentData() == "beta"
+    sent.clear()
+    page.channel_box.setCurrentIndex(0)
+    page._channel_picked(0)
+    assert "set_update_channel" in sent and "app_update_status" in sent
 
 
 def test_setup_wizard_asks_questions_groups_the_list_and_keeps_conflicting_fixes_apart(monkeypatch):
@@ -1043,3 +1051,37 @@ def test_home_page_keeps_its_buttons_while_nothing_changes(root, monkeypatch):
     w.updates = []
     home._render_attention()
     assert home.attention_list.itemAt(0).widget() is not first
+
+
+def test_fixes_page_groups_by_category_opens_sections_with_something_to_do_and_filters(root, monkeypatch):
+    app, w, saved = _win(monkeypatch)
+    page = w.pages["fixes"]
+    w.set_advanced(True)
+
+    def fx(i, cat, level, status, **kw):
+        return dict({"id": i, "title": i.upper(), "summary": f"about {i}", "category": cat, "source": "u", "level": level,
+                     "status": status, "scope": "system", "reboot": False, "revertable": True, "steps": "",
+                     "applicable": True, "note": ""}, **kw)
+    data = [fx("a", "Power", "recommended", "available"), fx("b", "Power", "optional", "applied"),
+            fx("c", "Graphics", "optional", "available"), fx("d", "Graphics", "advisory", "available", applicable=False)]
+    page.render(data)
+    sections = [page.list.itemAt(i).widget() for i in range(page.list.count())]
+    from surface_companion.ui.widgets import Collapsible
+    folds = [s.findChild(Collapsible) for s in sections]
+    assert [f.title for f in folds] == ["Power", "Graphics"]                          # a fixed order, not alphabetical
+    assert folds[0].opened and not folds[1].opened                                   # only Power has something to do
+    assert "1 need attention" in folds[0].summary and "1 in place" in folds[0].summary
+    assert page.summary.text().startswith("1 need attention · 1 in place · 1 optional · 1 information only")
+    page.view_filter.setCurrentIndex(page.view_filter.findData("applied"))
+    page.render(data)
+    assert sorted(page.fix_widgets) == ["b"]
+    page.view_filter.setCurrentIndex(0)
+    page.search.setText("about c")
+    assert sorted(page.fix_widgets) == ["c"] and page.list.count() == 1
+    page.search.setText("zzz")
+    assert not page.fix_widgets and not page.empty.isHidden() and "Nothing matches" in page.empty.text()
+    page.search.setText("")
+    page._toggled("Power", False)                                                    # closing a section sticks
+    page.render(data)
+    assert not page.list.itemAt(0).widget().findChild(Collapsible).opened
+    w.close()
