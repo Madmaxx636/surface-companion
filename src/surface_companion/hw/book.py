@@ -4,6 +4,7 @@ from __future__ import annotations
 import fcntl
 import os
 import struct
+import time
 
 from .. import sysfs
 
@@ -135,3 +136,62 @@ def set_dgpu_power(always_on: bool) -> None:
     if not g:
         raise RuntimeError("No discrete GPU found")
     sysfs.write(f"/sys/bus/pci/devices/{g['address']}/power/control", "on" if always_on else "auto")
+
+
+# ------------------------------------------------------------------ the GPU after the keyboard base is put back
+
+PCI_RESCAN = "/sys/bus/pci/rescan"
+
+
+def _evidence() -> list[str]:
+    """What to read when the GPU still is not there: the bus as the kernel sees it and the last relevant kernel lines."""
+    lines = []
+    r = sysfs.run(["lspci", "-nn"], timeout=15)
+    found = [ln for ln in r.stdout.splitlines() if "nvidia" in ln.lower() or "10de" in ln.lower()]
+    lines.append("lspci: " + (" | ".join(found) if found else "no NVIDIA device on the PCI bus"))
+    for argv in (["dmesg", "--notime"], ["journalctl", "-k", "-b", "--no-pager", "-o", "cat"]):
+        r = sysfs.run(argv, timeout=20)
+        if r.returncode == 0 and r.stdout.strip():
+            keep = [ln for ln in r.stdout.splitlines() if any(k in ln.lower() for k in ("pciehp", "nvrm", "nvidia", "hotplug"))]
+            lines += ["kernel: " + ln for ln in keep[-12:]] or ["kernel: no PCI hotplug or NVIDIA lines this boot"]
+            break
+    return lines
+
+
+def rescan_dgpu(log=lambda line: None, sleep=time.sleep, settle: float = 0.0) -> dict:
+    """Make the NVIDIA GPU show up again after the keyboard base was re-attached.
+
+    Returns {"result": present | rescued | loaded | missing | detached | unknown, "message": str}. It only asks the PCI bus to
+    look again (and loads the NVIDIA driver if the chip is back but nothing drives it); it never removes anything.
+    """
+    sleep(settle)
+    st = state()
+    if st.get("dtx") and st.get("base_attached") is False:
+        return {"result": "detached", "message": "The keyboard base is not attached, so there is no GPU to find."}
+    g = dgpu()
+    if g:
+        if g["driver"] is None and sysfs.have("modprobe") and not sysfs.p("/sys/module/nvidia").exists():
+            log("the GPU is there but no driver is loaded: loading nvidia")
+            sysfs.run(["modprobe", "nvidia"], timeout=60)
+            sleep(1)
+            g = dgpu()
+            if g and g["driver"]:
+                return {"result": "loaded", "message": f"The GPU was there without a driver. It now uses {g['driver']}."}
+        return {"result": "present", "message": "The GPU is already on the PCI bus" +
+                (f" with the {g['driver']} driver." if g["driver"] else " but has no driver loaded.")}
+    log("the GPU is not on the PCI bus: asking the bus to look again")
+    try:
+        sysfs.write(PCI_RESCAN, 1)
+    except OSError as e:
+        return {"result": "unknown", "message": f"The PCI bus could not be rescanned: {e}"}
+    sleep(2)
+    g = dgpu()
+    if g:
+        if g["driver"] is None and sysfs.have("modprobe") and not sysfs.p("/sys/module/nvidia").exists():
+            sysfs.run(["modprobe", "nvidia"], timeout=60)
+            sleep(1)
+            g = dgpu() or g
+        return {"result": "rescued", "message": "The GPU is back after a rescan" +
+                (f" and uses the {g['driver']} driver." if g.get("driver") else ", but no driver is loaded.")}
+    return {"result": "missing", "message": "The GPU is still not on the PCI bus after a rescan. "
+            "Restarting is the reliable way to bring it back.\n" + "\n".join(_evidence())}

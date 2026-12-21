@@ -367,3 +367,71 @@ def test_starting_the_graphics_load_reads_back_what_it_reports():
         time.sleep(0.02)
     assert info == {"renderer": "Mesa Intel", "vendor": "Intel", "frames": 12}
     assert proc.argv[-3:] == ["surface_companion.gpuburn", "20", "intel"] and "PYTHONPATH" in proc.kw["env"]
+
+
+# ------------------------------------------------------------------ the GPU after the keyboard base comes back
+
+def gpu_world(root, present=True, driver=True, base="1"):
+    from conftest import put as _put
+    if present:
+        d = "/sys/bus/pci/devices/0000:02:00.0"
+        _put(root, d + "/vendor", "0x10de")
+        _put(root, d + "/class", "0x030200")
+        _put(root, d + "/device", "0x1c8d")
+    return root
+
+
+def test_a_gpu_that_is_already_there_needs_no_rescan(root, monkeypatch):
+    from surface_companion.hw import book
+    gpu_world(root)
+    monkeypatch.setattr(book, "state", lambda: {"dtx": True, "base_attached": True})
+    r = book.rescan_dgpu(sleep=lambda s: None)
+    assert r["result"] == "present" and not (root / "sys/bus/pci/rescan").exists()
+
+
+def test_a_missing_gpu_is_looked_for_and_the_result_says_what_happened(root, monkeypatch):
+    from surface_companion.hw import book
+    monkeypatch.setattr(book, "state", lambda: {"dtx": True, "base_attached": True})
+    put(root, "/sys/bus/pci/rescan", "0")
+    logs = []
+    r = book.rescan_dgpu(logs.append, sleep=lambda s: None)
+    assert r["result"] == "missing" and (root / "sys/bus/pci/rescan").read_text() == "1"
+    assert "no NVIDIA device on the PCI bus" in r["message"] and any("look again" in line for line in logs)
+    real = book.sysfs.write
+
+    def write(path, value):
+        real(path, value)
+        if str(path).endswith("pci/rescan"):
+            gpu_world(root)                                    # the bus finds it after the rescan
+    monkeypatch.setattr(book.sysfs, "write", write)
+    assert book.rescan_dgpu(sleep=lambda s: None)["result"] == "rescued"
+
+
+def test_nothing_is_rescanned_while_the_base_is_off(root, monkeypatch):
+    from surface_companion.hw import book
+    monkeypatch.setattr(book, "state", lambda: {"dtx": True, "base_attached": False})
+    assert book.rescan_dgpu(sleep=lambda s: None)["result"] == "detached" and not (root / "sys/bus/pci/rescan").exists()
+
+
+def test_the_watcher_looks_for_the_gpu_when_the_base_comes_back_but_not_more_than_every_30_seconds():
+    from surface_companion import watcher
+    t = {"now": 100.0}
+    calls = []
+    w = watcher.Watch("0000:00:1c.0", lambda m: None, now=lambda: t["now"], recover=lambda: calls.append(t["now"]))
+    w.line("anything", watcher.DTX_UNIT)
+    w.line("pcieport 0000:00:1c.0: pciehp: Slot(1): Card present")
+    assert calls == [100.0]
+    t["now"] = 120.0
+    w.line("anything", watcher.DTX_UNIT)
+    assert calls == [100.0]
+    t["now"] = 135.0
+    w.line("pcieport 0000:00:1c.0: pciehp: Slot(1): Link Up")
+    assert calls == [100.0, 135.0]
+    w.line("pcieport 0000:00:1d.0: pciehp: Slot(2): Link Up")           # another port: not ours
+    assert len(calls) == 2
+
+
+def test_rescan_action_is_a_job_that_needs_control_permission(root):
+    from surface_companion import actions
+    a = actions.build(actions.Settings(path=root / "s.json"))["rescan_dgpu"]
+    assert a.job and a.polkit == actions.POLKIT_CONTROL

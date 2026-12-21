@@ -904,6 +904,17 @@ class BookPage(Page):
         self.nv_row = Row("NVIDIA driver", "", self.nv_btn)
         self.gpu.add(self.nv_row)
         self.body.addWidget(self.gpu)
+        self.gpu_missing = Card("NVIDIA GPU not found")
+        self.gpu_missing.add(label("The keyboard base is attached but no NVIDIA GPU is on the PCI bus. This can happen after "
+                                   "the screen is detached and put back. The service already looks again a few seconds "
+                                   "after the base returns; you can ask it to look now. If your Surface Book has no "
+                                   "separate graphics chip, there is nothing to find.", "muted"))
+        self.gpu_missing.add(button("Look for the GPU again", "primary", self.rescan_gpu))
+        self.gpu_missing.hide()
+        self.body.addWidget(self.gpu_missing)
+
+    def rescan_gpu(self):
+        self.win.run_job("Looking for the NVIDIA GPU", "rescan_dgpu", {}, lambda ok, msg: self.win.refresh())
 
     def on_show(self):
         self.b.call("get_slow_state", ok=self._got_slow, err=lambda m: None)
@@ -961,6 +972,7 @@ class BookPage(Page):
             self.detail.setText("The detach device /dev/surface/dtx was not found. Boot the linux-surface kernel.")
             self.detach_btn.setEnabled(False)
         g = bk.get("dgpu")
+        self.gpu_missing.setVisible(not g and bk.get("base_attached") is True)
         self.gpu.setVisible(bool(g))
         if g:
             self.gpu_text.setText(f"{g.get('driver') or 'No driver'} · power state {g.get('power_state') or '?'} "

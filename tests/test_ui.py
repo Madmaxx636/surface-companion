@@ -987,3 +987,25 @@ def test_the_boost_time_slider_only_shows_on_a_machine_that_has_one(root, monkey
     assert not sl.parentWidget().isHidden() and sl.slider.maximum() == 32 and sl.slider.value() == 32
     assert "boost for up to 32 s" in page.lim_now.text()
     page.close()
+
+
+def test_book_page_offers_to_look_for_a_missing_gpu_only_when_the_base_is_attached(root, monkeypatch):
+    import types
+    app = _app()  # noqa: F841
+    from surface_companion.ui import pages
+    jobs = []
+    win = types.SimpleNamespace(backend=types.SimpleNamespace(call=lambda *a, **k: None), toast=lambda m: None, goto=lambda k: None,
+                                register=lambda *a, **k: None, refresh=lambda: None,
+                                run_job=lambda title, action, args, done=None: jobs.append((action, args)))
+    page = pages.BookPage(win)
+    page.show()
+    page.update_state({"book": {"dtx": True, "mode": "laptop", "latch": "closed", "base_attached": True, "dgpu": None}})
+    assert not page.gpu_missing.isHidden() and page.gpu.isHidden()
+    page.rescan_gpu()
+    assert jobs == [("rescan_dgpu", {})]
+    page.update_state({"book": {"dtx": True, "mode": "tablet", "latch": "closed", "base_attached": False, "dgpu": None}})
+    assert page.gpu_missing.isHidden()
+    page.update_state({"book": {"dtx": True, "mode": "laptop", "latch": "closed", "base_attached": True,
+                                "dgpu": {"driver": "nvidia", "power_state": "D0", "runtime_status": "active", "power_control": "auto"}}})
+    assert page.gpu_missing.isHidden() and not page.gpu.isHidden()
+    page.close()

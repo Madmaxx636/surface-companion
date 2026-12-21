@@ -10,6 +10,7 @@ import json
 import pwd
 import re
 import subprocess
+import threading
 import time
 
 from . import actionlog, sysfs
@@ -21,6 +22,8 @@ SLOT_FILE = "/var/lib/surface-companion/dgpu-slot"
 DTX_UNIT = "surface-dtx-daemon.service"
 FALLEN = re.compile(r"GPU has fallen off the bus", re.I)
 LINK = re.compile(r"pcieport (\S+?): pciehp: .*(Link Down|Card not present)")
+BACK = re.compile(r"pcieport (\S+?): pciehp: .*(Link Up|Card present)", re.I)
+RECOVER_AFTER, RECOVER_EVERY = 6.0, 30.0
 DETACH_WINDOW = REPEAT_AFTER = 60.0
 
 
@@ -40,14 +43,25 @@ def gpu_slot() -> str | None:
 
 
 class Watch:
-    def __init__(self, slot: str | None, notify, now=time.monotonic):
-        self.slot, self.notify, self.now = slot, notify, now
-        self.detach_at = self.told_at = float("-inf")
+    def __init__(self, slot: str | None, notify, now=time.monotonic, recover=None):
+        self.slot, self.notify, self.now, self.recover = slot, notify, now, recover
+        self.detach_at = self.told_at = self.recover_at = float("-inf")
+
+    def _maybe_recover(self) -> None:
+        """The keyboard base may be back: have the GPU looked for once the bus has settled. At most every 30 seconds."""
+        if self.recover and self.now() - self.recover_at > RECOVER_EVERY:
+            self.recover_at = self.now()
+            self.recover()
 
     def line(self, message: str, unit: str = "") -> bool:
         """Feed one journal message; True if it led to a warning."""
         if unit == DTX_UNIT:
             self.detach_at = self.now()
+            self._maybe_recover()
+            return False
+        back = BACK.search(message)
+        if back and back.group(1) == self.slot:
+            self._maybe_recover()
             return False
         link = LINK.search(message)
         ours = bool(link) and link.group(1) == self.slot and self.now() - self.detach_at > DETACH_WINDOW
@@ -71,12 +85,24 @@ def desktop_notify(message: str) -> None:
                    "Surface Companion", "0", "dialog-warning", TITLE, BODY, "[]", "{'urgency': <byte 2>}", "0"])
 
 
+def recover_in_background() -> None:
+    """After the keyboard base is put back: wait for the bus to settle, then look for the GPU if it did not come back."""
+    def work():
+        res = book.rescan_dgpu(lambda line: print(line, flush=True), settle=RECOVER_AFTER)
+        actionlog.record(f"GPU after re-attaching the keyboard: {res['result']}: {res['message'].splitlines()[0]}")
+        if res["result"] == "missing":
+            desktop_notify("The NVIDIA GPU did not come back after re-attaching the keyboard base. Restart to bring it back.")
+        elif res["result"] in ("rescued", "loaded"):
+            print(res["message"], flush=True)
+    threading.Thread(target=work, daemon=True).start()
+
+
 def run() -> int:
     slot = gpu_slot()
     if not slot:
         print("No NVIDIA GPU has been seen on this computer; nothing to watch.")
         return 0
-    watch = Watch(slot, desktop_notify)
+    watch = Watch(slot, desktop_notify, recover=recover_in_background)
     print(f"Watching the NVIDIA GPU on PCIe port {slot}", flush=True)
     with subprocess.Popen(["journalctl", "-f", "-n", "0", "-o", "json", "_TRANSPORT=kernel", "+",
                            f"_SYSTEMD_UNIT={DTX_UNIT}"], stdout=subprocess.PIPE, text=True) as follow:

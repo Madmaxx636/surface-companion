@@ -605,6 +605,12 @@ def build(settings: Settings) -> dict[str, Action]:
             raise RuntimeError("Installing the NVIDIA driver did not complete")
         return "Installed. Restart to start using the NVIDIA driver."
 
+    def rescan_dgpu(a, log):
+        res = book.rescan_dgpu(log, settle=0.0)
+        if res["result"] in ("missing", "unknown"):
+            raise RuntimeError(res["message"])
+        return res["message"]
+
     def run_stress(a, log):
         res = stress.run(int(a.get("seconds", 30)), log, cpu=bool(a.get("cpu", True)), gpu=str(a.get("gpu") or ""))
         return json.dumps(res)
@@ -697,6 +703,7 @@ def build(settings: Settings) -> dict[str, Action]:
         "install": Action(POLKIT_ADMIN, do_install, job=True),
         "setup_repo": Action(POLKIT_ADMIN, setup_repo, job=True),
         "stress_test": Action(POLKIT_CONTROL, run_stress, job=True),
+        "rescan_dgpu": Action(POLKIT_CONTROL, rescan_dgpu, job=True),
         "install_nvidia": Action(POLKIT_ADMIN, install_nvidia, job=True),
         "install_community": Action(POLKIT_ADMIN, install_community, job=True),
         "remove_community": Action(POLKIT_ADMIN, remove_community, job=True),

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.19.1
+
+- **Surface Book: the GPU is looked for again after the keyboard base is put back.** When the base is re-attached and
+  the NVIDIA GPU is not on the PCI bus, the background service waits for the bus to settle and asks it to look again
+  (a PCI rescan), loads the NVIDIA driver if the chip is back without one, and tells you only if that did not work. The
+  Surface Book page has a "NVIDIA GPU not found" card with a "Look for the GPU again" button for doing it by hand; if
+  it still is not there, the result lists what the PCI bus and the kernel log show, so there is something to report.
+  This is a recovery, not a diagnosis: I could not reproduce the problem on a Surface Book, so the cause is still
+  unconfirmed.
+
 ## 0.19.0
 
 - **Windows-style power modes.** A new "Power mode" card at the top of Performance & Thermals has the three choices
