@@ -8,11 +8,11 @@ from . import catalog
 
 # Optional fixes the background service applies by itself, because they bring a Surface closest to how it behaves under
 # Windows: full CPU power, the graphics chip sleeping and waking properly, the cooling working, the lid waking it, palm
-# rejection. Fixes written from a user report and never tried on hardware are left out. Each is still limited by its own "applies" check, so the Surface Book 2 CPU limit never reaches another model.
+# rejection, the screen staying locked while programs have the NVIDIA GPU open. Fixes written from a user report and never tried on hardware are left out. Each is still limited by its own "applies" check, so the Surface Book 2 CPU limit never reaches another model.
 # Someone who undoes one by hand is never overruled (see fixes/auto.py).
 WINDOWS_LIKE = {
     "all": ("thermald-config", "platform-profile-driver"),
-    "book": ("nvidia-sleep-hooks", "nvidia-persistenced-off"),
+    "book": ("nvidia-sleep-hooks", "nvidia-persistenced-off", "detach-gpu-guard"),
     "Surface Book 2": ("pl4-current-limit", "pl4-current-limit-module"),
 }
 

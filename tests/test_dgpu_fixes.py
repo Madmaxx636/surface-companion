@@ -1,6 +1,9 @@
 """Surface Book NVIDIA GPU: runtime power management, persistenced, sleep hooks and the detach guard."""
+import getpass
+import os
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -169,7 +172,7 @@ def test_guard_edits_only_the_detach_exec_line_and_restores_it(root, monkeypatch
     assert "detach-gpu-guard" not in rows(ctx())                                                # no dtx daemon
     dtx(root)
     r = rows(ctx())["detach-gpu-guard"]
-    assert r["level"] == "optional" and "Untested on hardware" in r["summary"] and r["status"] == "available"
+    assert r["level"] == "recommended" and "Untested on hardware" in r["summary"] and r["status"] == "available"
     dgpu.guard_apply(ctx(), lambda l: None)
     conf = (root / "etc/surface-dtx/surface-dtx-daemon.conf").read_text()
     assert conf.splitlines()[5] == 'exec = "./surface-companion-detach.sh"  # Surface Companion (was "./detach.sh")'
@@ -207,7 +210,7 @@ def test_guard_rolls_back_when_the_restart_fails(root, monkeypatch):
     assert not (root / "etc/surface-dtx/surface-companion-detach.sh").exists()
 
 
-def run_script(tmp_path, stock_rc, gpu_rc, gpu_out="game (pid 7)"):
+def run_script(tmp_path, stock_rc, gpu_rc, gpu_out="game (pid 7)", anyway=None):
     """Run the real handler script with a fake stock handler, a fake surface-companiond and a fake logger."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     d, bindir, log = tmp_path / "dtx", tmp_path / "bin", tmp_path / "log"
@@ -215,8 +218,13 @@ def run_script(tmp_path, stock_rc, gpu_rc, gpu_out="game (pid 7)"):
     bindir.mkdir()
     (d / "detach.sh").write_text(f"#!/bin/sh\necho stock >> {log}\nexit {stock_rc}\n")
     (bindir / "logger").write_text(f'#!/bin/sh\nshift 2\necho "logged: $*" >> {log}\n')
-    (tmp_path / "companiond").write_text(f"#!/bin/sh\necho '{gpu_out}'\nexit {gpu_rc}\n")
+    (tmp_path / "companiond").write_text(f"#!/bin/sh\necho \"companiond $1\" >> {log}\necho '{gpu_out}'\nexit {gpu_rc}\n")
+    note = tmp_path / "detach-anyway"
+    if anyway is not None:                                      # "Detach anyway" chosen this many seconds ago
+        note.write_text("")
+        os.utime(note, (time.time() - anyway, time.time() - anyway))
     body = dgpu.GUARD_BODY.replace("/usr/bin/surface-companiond", str(tmp_path / "companiond"))
+    body = body.replace("/run/surface-companion/detach-anyway", str(note))
     (d / "guard.sh").write_text(body)
     for f in (d / "detach.sh", bindir / "logger", tmp_path / "companiond", d / "guard.sh"):
         f.chmod(0o755)
@@ -230,10 +238,28 @@ def test_handler_script_semantics(tmp_path):
     assert rc == 0 and "stock" in log and "logged" not in log                                   # stock ran, GPU free: go
     rc, log = run_script(tmp_path / "busy", stock_rc=0, gpu_rc=1)
     assert rc == 1 and "Detach refused" in log and "game (pid 7)" in log                        # GPU busy: abort, say why
+    assert "companiond --notify-detach-refused" in log and "stock" not in log                   # before unmounting anything
+    rc, log = run_script(tmp_path / "anyway", stock_rc=0, gpu_rc=1, anyway=2)
+    assert rc == 0 and "stock" in log and "Detach refused" not in log                            # chosen in the app
+    assert not (tmp_path / "anyway" / "detach-anyway").exists()                                 # and used up
+    rc, log = run_script(tmp_path / "old-note", stock_rc=0, gpu_rc=1, anyway=600)
+    assert rc == 1 and "Detach refused" in log                                                  # an old choice is not one
     rc, log = run_script(tmp_path / "stock-abort", stock_rc=1, gpu_rc=0)
     assert rc == 1 and "logged" not in log                                                      # the stock handler aborted
     rc, _ = run_script(tmp_path / "check-error", stock_rc=0, gpu_rc=2)
     assert rc == 0                                                                              # the check itself broke: don't block
+
+
+def test_daemon_says_why_the_screen_stayed_locked(root, monkeypatch):
+    from surface_companion import actionlog, watcher
+    from surface_companion.daemon import service
+    calls = []
+    monkeypatch.setattr(planner, "active_session_users", lambda: [getpass.getuser()])
+    monkeypatch.setattr(sysfs, "run", lambda argv, **k: calls.append(argv))
+    monkeypatch.setattr(actionlog, "record", lambda *a: None)
+    assert service.main(["--notify-detach-refused", "osk.main (pid 1718)"]) == 0
+    assert len(calls) == 1 and calls[0][0] == "runuser" and "The screen stays locked" in calls[0]
+    assert any("Close osk.main (pid 1718) first" in a for a in calls[0])
 
 
 def test_daemon_dgpu_users_option_prints_and_sets_the_exit_code(root, monkeypatch, capsys):

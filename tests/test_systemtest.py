@@ -489,6 +489,7 @@ def test_a_python_program_holding_the_gpu_is_named_by_its_module(root, monkeypat
     gpu_world(root)
     d = root / "sys/bus/pci/devices/0000:02:00.0/drm/renderD129"
     d.mkdir(parents=True)
+    monkeypatch.setattr(book, "HOLD_RECHECK", 0)
     for pid, comm, cmd in ((1702, "python3", "python3\0-m\0surface_companion\0--hidden\0"),
                            (1800, "python3", "python3\0/usr/bin/some-tool.py\0"), (1900, "blender", "blender\0")):
         _put(root, f"/proc/{pid}/comm", comm)
@@ -515,22 +516,32 @@ def test_sleep_report_keeps_the_last_sleep_lines_of_the_previous_boot(root, monk
     assert r["previous_boot"][-1].endswith("runtime resume failed") and len(r["previous_boot"]) == 2
 
 
-def test_only_programs_nvidia_smi_lists_block_the_detach(root, monkeypatch):
-    import subprocess as sp
+def test_a_program_that_only_has_the_gpu_open_blocks_the_detach(root, monkeypatch):
     from conftest import put as _put
-    from surface_companion import sysfs as _sysfs
     from surface_companion.hw import book
+    monkeypatch.setattr(book, "HOLD_RECHECK", 0)
     gpu_world(root)
     (root / "sys/bus/pci/devices/0000:02:00.0/drm/renderD129").mkdir(parents=True)
     for pid, comm in ((1718, "osk-main"), (2000, "blender")):
         _put(root, f"/proc/{pid}/comm", comm)
         (root / f"proc/{pid}/fd").mkdir(parents=True, exist_ok=True)
         (root / f"proc/{pid}/fd/3").symlink_to("/dev/dri/renderD129")
-    out = "# gpu pid type sm mem enc dec command\n    0   2000     G    1    0    0    0  blender\n"
-    monkeypatch.setattr(_sysfs, "run", lambda argv, **k: sp.CompletedProcess(argv, 0, out, ""))
-    assert [u["pid"] for u in book.dgpu_users()] == [2000]                 # the keyboard just has the node open
-    monkeypatch.setattr(_sysfs, "run", lambda argv, **k: sp.CompletedProcess(argv, 1, "", "no driver"))
-    assert [u["pid"] for u in book.dgpu_users()] == [1718, 2000]           # nvidia-smi can't tell: stay careful
+    assert [u["pid"] for u in book.dgpu_users()] == [1718, 2000]           # drawing or not, each one blocks
+
+
+def test_a_mapped_gpu_counts_and_a_program_gone_a_moment_later_does_not(root, monkeypatch):
+    from conftest import put as _put
+    from surface_companion.hw import book
+    gpu_world(root)
+    _put(root, "/proc/300/comm", "cuda-job")
+    (root / "proc/300/fd").mkdir(parents=True)
+    _put(root, "/proc/300/maps", "7f00-7f01 rw-s 00000000 00:06 512   /dev/nvidia0\n"
+                                 "7f02-7f03 r--p 00000000 08:01 9     /usr/lib/libnvidia-ml.so\n")
+    _put(root, "/proc/301/comm", "nvidia-smi")
+    (root / "proc/301/fd").mkdir(parents=True)
+    (root / "proc/301/fd/3").symlink_to("/dev/nvidiactl")
+    monkeypatch.setattr(book.time, "sleep", lambda _: (root / "proc/301/fd/3").unlink())    # it finishes meanwhile
+    assert book.dgpu_users() == [{"pid": 300, "comm": "cuda-job", "node": "/dev/nvidia0"}]
 
 
 def test_a_failed_gpu_recovery_is_remembered_and_a_good_one_is_not(root, monkeypatch):

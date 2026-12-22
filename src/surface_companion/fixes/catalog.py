@@ -1114,10 +1114,10 @@ def build() -> list[Fix]:
             applies=lambda c: surface(c) and dgpu.sleep_hooks_applies(c),
             detect=dgpu.sleep_hooks_detect, apply=dgpu.sleep_hooks_apply, revert=dgpu.sleep_hooks_revert),
         Fix("detach-gpu-guard", "Refuse to unlock the screen while the NVIDIA GPU is busy (Surface Book)",
-            "Makes the detach daemon's handler check for programs using the NVIDIA GPU, and abort the detach "
-            "(the latch stays locked; the reason goes to the system log) until they are closed. The Detach button in "
-            "this app already asks first; this covers the hardware button. Keeps the stock handler's USB unmounting. "
-            "Untested on hardware: written from the daemon's documented handler contract.",
+            "Makes the detach daemon's handler keep the screen locked while a program has the NVIDIA GPU open, and "
+            "say which one in a notification: pulling the screen then would leave the GPU missing until a restart. "
+            "The Detach button in this app already asks first; this covers the hardware button. Keeps the stock "
+            "handler's USB unmounting. Untested on hardware: written from the daemon's documented handler contract.",
             "Surface Book", "https://github.com/linux-surface/surface-dtx-daemon", "optional",
             applies=lambda c: surface(c) and dgpu.guard_applies(c),
             detect=dgpu.guard_detect, apply=dgpu.guard_apply, revert=dgpu.guard_revert, note=dgpu.guard_note),
@@ -1212,13 +1212,14 @@ def build() -> list[Fix]:
                   "hibernation guide. One user in the linked issue reports losing under 1% overnight that way. The "
                   "noapic kernel argument was tried there and leaves only one CPU core, so it is not recommended."),
         Fix("book-detach-gpu", "Detaching while the NVIDIA GPU is busy (Surface Book 2 and 3)",
-            "If something is using the discrete GPU when you detach the screen, the GPU and the touchscreen can stop "
-            "working until you restart. Reported from hands-on testing; not in the wiki.",
+            "If a program has the discrete GPU open when the screen comes off, the GPU stays missing until you restart "
+            "and the touchscreen can stop working. Reported from hands-on testing; not in the wiki.",
             "Graphics", WIKI + "Surface-Book-2", "advisory",
             applies=lambda c: c.dev.model_in(("Surface Book 2", "Surface Book 3")), detect=lambda c: "available",
-            steps="Before detaching, close anything using the discrete GPU (games, CUDA jobs, video editors). Run "
-                  "nvidia-smi to see what is using it (this wakes the GPU for a moment). The wiki's guide to using the "
-                  "discrete GPU is the Surface Hotplug page: https://github.com/linux-surface/surface-hotplug/wiki"),
+            steps="Before detaching, close anything that has the discrete GPU open. The Detach button in this app lists "
+                  "them all, including programs that are not drawing with it (nvidia-smi leaves those out). The wiki's "
+                  "guide to using the discrete GPU is the Surface Hotplug page: "
+                  "https://github.com/linux-surface/surface-hotplug/wiki"),
         Fix("book3-nvidia", "nvidia-smi cannot talk to the GPU (Surface Book 3)",
             "Usually Secure Boot refusing the unsigned NVIDIA module.",
             "Graphics", WIKI + "Surface-Book-3", "advisory",

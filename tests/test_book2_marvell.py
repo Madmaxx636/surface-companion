@@ -125,6 +125,11 @@ def holds(root, pid, comm, *targets):
         (fd / str(3 + i)).symlink_to(t)                    # a symlink's target text is all /proc exposes
 
 
+@pytest.fixture(autouse=True)
+def quick_recheck(monkeypatch):
+    monkeypatch.setattr(book, "HOLD_RECHECK", 0)
+
+
 def test_no_dgpu_means_no_users(root):
     holds(root, 10, "firefox", "/dev/nvidia0")
     assert book.dgpu_users() == []
@@ -191,7 +196,7 @@ def test_detach_refuses_while_the_gpu_is_busy_and_lists_who(root, monkeypatch, t
     calls = detach_world(monkeypatch, tmp_path)
     with pytest.raises(RuntimeError) as e:
         book.detach()
-    assert "blender (pid 101)" in str(e.value) and "obs (pid 102)" in str(e.value) and "detach anyway" in str(e.value)
+    assert "blender (pid 101)" in str(e.value) and "obs (pid 102)" in str(e.value) and "until you restart" in str(e.value)
     assert calls == []                                                   # the latch was not touched
 
 
@@ -199,11 +204,12 @@ def test_detach_force_and_idle_gpu_both_release_the_latch(root, monkeypatch, tmp
     dgpu_world(root)
     holds(root, 101, "blender", "/dev/nvidia0")
     calls = detach_world(monkeypatch, tmp_path)
+    note = root / book.DETACH_ANYWAY.lstrip("/")
     book.detach(force=True)
-    assert calls == [book.LATCH_REQUEST]
+    assert calls == [book.LATCH_REQUEST] and note.exists()              # the detach handler is told to let it through
     (root / "proc/101/fd/3").unlink()
     book.detach()
-    assert calls == [book.LATCH_REQUEST, book.LATCH_REQUEST]
+    assert calls == [book.LATCH_REQUEST, book.LATCH_REQUEST] and not note.exists()
 
 
 def test_detach_keeps_refusing_when_already_detached(root, monkeypatch, tmp_path):

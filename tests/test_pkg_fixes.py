@@ -931,7 +931,10 @@ def test_component_status_adds_service_state_only_for_installed_components_with_
 
 
 def test_the_windows_like_fixes_apply_by_themselves_only_where_they_belong(root, monkeypatch):
+    put(root, "/usr/lib/systemd/system/surface-dtx-daemon.service", "")
+    put(root, "/etc/surface-dtx/surface-dtx-daemon.conf", '[handler.detach]\nexec = "./detach.sh"\n')
     book2 = ids_of("Surface Book 2", root, monkeypatch)
+    assert book2["detach-gpu-guard"]["level"] == "recommended"
     for fid in ("nvidia-sleep-hooks", "detach-gpu-guard", "nvidia-persistenced-off"):
         if fid in book2:
             assert book2[fid]["level"] == "recommended", fid

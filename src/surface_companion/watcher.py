@@ -72,8 +72,8 @@ class Watch:
         return True
 
 
-def desktop_notify(message: str) -> None:
-    actionlog.record(f"GPU disconnected: {message}")
+def _show(title: str, body: str, urgency: int = 2, timeout_ms: int = 0) -> None:
+    """A desktop notification for whoever is logged in; urgency 2 stays until it is dismissed."""
     for name in planner.active_session_users():
         try:
             uid = pwd.getpwnam(name).pw_uid
@@ -82,7 +82,20 @@ def desktop_notify(message: str) -> None:
         sysfs.run(["runuser", "-u", name, "--", "env", f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus",
                    "gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path",
                    "/org/freedesktop/Notifications", "--method", "org.freedesktop.Notifications.Notify",
-                   "Surface Companion", "0", "dialog-warning", TITLE, BODY, "[]", "{'urgency': <byte 2>}", "0"])
+                   "Surface Companion", "0", "dialog-warning", title, body, "[]", f"{{'urgency': <byte {urgency}>}}",
+                   str(timeout_ms)])
+
+
+def desktop_notify(message: str) -> None:
+    actionlog.record(f"GPU disconnected: {message}")
+    _show(TITLE, BODY)
+
+
+def detach_refused(programs: str) -> None:
+    """Say why the hardware detach button did nothing (called by the detach handler)."""
+    actionlog.record(f"Detach refused: the NVIDIA GPU is open in {programs}")
+    _show("The screen stays locked", f"Close {programs} first, then press the button again. They have the NVIDIA "
+          "GPU open, and removing it now would leave it missing until a restart.", urgency=1, timeout_ms=20000)
 
 
 def recover_in_background() -> None:

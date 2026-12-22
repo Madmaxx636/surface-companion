@@ -214,7 +214,9 @@ def main(argv=None):
     ap.add_argument("--session", action="store_true", help="use the session bus (development)")
     ap.add_argument("--insecure-no-auth", action="store_true", help="skip polkit (development only)")
     ap.add_argument("--dgpu-users", action="store_true",
-                    help="print programs using the discrete GPU; exit 1 if there are any (used by the detach handler)")
+                    help="print programs that have the discrete GPU open; exit 1 if there are any (used by the detach handler)")
+    ap.add_argument("--notify-detach-refused", metavar="PROGRAMS",
+                    help="tell the logged-in user why the screen stayed locked (used by the detach handler)")
     ap.add_argument("--diag", nargs="?", const="-", metavar="FILE",
                     help="run every check and write one text report (to FILE, or the screen); needs administrator rights")
     ap.add_argument("--repair", action="store_true",
@@ -261,6 +263,10 @@ def main(argv=None):
         users = book.dgpu_users()
         print(", ".join(f"{u['comm']} (pid {u['pid']})" for u in users[:8]) + (" and more" if len(users) > 8 else ""))
         sys.exit(1 if users else 0)
+    if a.notify_detach_refused is not None:
+        from .. import watcher
+        watcher.detach_refused(a.notify_detach_refused)
+        return 0
     if a.repair:
         actions.run_background(actions.Settings(), "after update", lambda line: print(line, flush=True))
         return

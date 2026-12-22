@@ -184,20 +184,23 @@ STOCK = "./detach.sh"
 GUARDED = "./surface-companion-detach.sh"
 GUARD_NOTE = '  # Surface Companion (was "./detach.sh")'
 GUARD_BODY = """#!/bin/sh
-# surface-dtx detach handler: do what the stock handler does (unmount USB drives), then refuse to unlock the
-# screen while programs are using the NVIDIA GPU. A non-zero exit aborts the detach (surface-dtx-daemon docs).
+# surface-dtx detach handler: refuse to unlock the screen while programs have the NVIDIA GPU open (pulling it then
+# leaves it missing until a restart), otherwise do what the stock handler does (unmount USB drives).
+# A non-zero exit aborts the detach (surface-dtx-daemon docs).
+anyway=/run/surface-companion/detach-anyway
+if [ -n "$(find "$anyway" -mmin -1 2>/dev/null)" ]; then
+    rm -f "$anyway"          # "Detach anyway" was just chosen in the app
+else
+    users=$(/usr/bin/surface-companiond --dgpu-users 2>/dev/null)
+    if [ "$?" -eq 1 ]; then
+        logger -t surface-companion "Detach refused: the NVIDIA GPU is open in $users."
+        /usr/bin/surface-companiond --notify-detach-refused "$users" >/dev/null 2>&1
+        exit 1
+    fi
+fi
 dir=$(dirname "$0")
-if [ -x "$dir/detach.sh" ]; then
-    "$dir/detach.sh"
-    rc=$?
-    [ "$rc" -eq 0 ] || exit "$rc"
-fi
-users=$(/usr/bin/surface-companiond --dgpu-users 2>/dev/null)
-if [ "$?" -eq 1 ]; then
-    logger -t surface-companion "Detach refused: the NVIDIA GPU is in use by $users. Close them, or detach from the Surface Companion app and choose Detach anyway."
-    exit 1
-fi
-exit 0
+[ -x "$dir/detach.sh" ] || exit 0
+exec "$dir/detach.sh"
 """
 _EXEC_RE = re.compile(r'^(\s*exec\s*=\s*")([^"]*)(")(.*)$')
 

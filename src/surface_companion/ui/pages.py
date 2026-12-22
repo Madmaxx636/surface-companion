@@ -973,8 +973,9 @@ class BookPage(Page):
         if users:
             names = "\n".join(f"• {u['comm']} (pid {u['pid']})" for u in users[:12]) + ("\n• and more" if len(users) > 12 else "")
             if not confirm(self, "The NVIDIA GPU is in use",
-                           "These programs are using the discrete GPU. Detaching now can leave the GPU and the "
-                           "touchscreen not working until you restart.", names, "Detach anyway", danger=True):
+                           "These programs have the NVIDIA GPU open. Close them first. If you detach now, the GPU "
+                           "stays missing until you restart, and shutting down may hang.", names, "Detach anyway",
+                           danger=True):
                 return
         elif not confirm(self, "Detach the screen?", "Save your work and eject anything plugged into the keyboard base.",
                          "The screen unlocks a few seconds after you confirm.", "Detach", danger=True):

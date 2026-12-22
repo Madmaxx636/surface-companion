@@ -102,23 +102,50 @@ def _name(proc, comm: str) -> str:
     return target.removesuffix(".py") or comm
 
 
-def _gpu_busy_pids() -> set[int] | None:
-    """Pids that nvidia-smi says have a graphics or compute context on the GPU; None when it can't tell (no driver,
-    no tool). A program that only has the graphics device open (many toolkits do, an on-screen keyboard included) is
-    not in this list and is no reason to refuse a detach."""
-    r = sysfs.run(["nvidia-smi", "pmon", "-c", "1"], timeout=15)
-    if r.returncode != 0:
-        return None
-    pids = set()
-    for line in (r.stdout or "").splitlines():
-        parts = line.split()
-        if len(parts) >= 3 and parts[0].isdigit() and parts[1].isdigit():
-            pids.add(int(parts[1]))
-    return pids
+HOLD_RECHECK = 1.0      # seconds: something gone again by then (a one-off nvidia-smi) is no reason to refuse
+
+
+def _holds(proc, wanted: set[str]) -> str | None:
+    """The NVIDIA device this process has open or mapped, or None. OSError when it may not be looked into."""
+    def ours(path: str) -> bool:
+        path = path.removesuffix(" (deleted)")
+        return path in wanted or path.startswith("/dev/nvidia")
+
+    fds = os.listdir(sysfs.p(proc / "fd"))
+    for fd in sorted(fds, key=lambda n: (not n.isdigit(), int(n) if n.isdigit() else 0, n)):    # stable order
+        try:
+            target = os.readlink(sysfs.p(proc / "fd" / fd))
+        except OSError:
+            continue
+        if ours(target):
+            return target
+    for line in (sysfs.read(proc / "maps", "") or "").splitlines():     # a mapping holds a device like an open file
+        parts = line.split(None, 5)
+        if len(parts) == 6 and ours(parts[5]):
+            return parts[5]
+    return None
+
+
+def _holders(wanted: set[str]) -> list[dict]:
+    found = []
+    for proc in sysfs.glob("/proc/[0-9]*"):
+        try:
+            node = _holds(proc, wanted)
+        except OSError:                                    # permission denied, or the process just exited
+            continue
+        if node:
+            found.append({"pid": int(proc.name), "comm": _name(proc, sysfs.read(proc / "comm", "?") or "?"), "node": node})
+    return sorted(found, key=lambda u: u["pid"])
 
 
 def dgpu_users() -> list[dict]:
-    """Processes that have the discrete GPU open: its render node or any /dev/nvidia* node.
+    """Processes that hold the discrete GPU: its render node or any /dev/nvidia* node, open or mapped.
+
+    Each one is a reason not to detach, whether or not it is drawing with the GPU. If the base comes off while a
+    program holds it, NVIDIA's driver waits for that program to let go ("Attempting to remove device ... with
+    non-zero usage count!") and the GPU stays missing until a restart. Card nodes are not counted: the compositor
+    and logind hold every GPU's, and are told to let go because the driver unplugs the display device before it
+    starts waiting.
 
     Reads /proc/<pid>/fd, so it only sees every process when run as root (the service does); processes it is not
     allowed to look into are skipped quietly. Each entry is {"pid", "comm", "node"}.
@@ -127,32 +154,35 @@ def dgpu_users() -> list[dict]:
     if not g:
         return []
     wanted = _dgpu_render_nodes(g["address"])
-    found = []
-    for proc in sysfs.glob("/proc/[0-9]*"):
-        try:
-            fds = os.listdir(sysfs.p(proc / "fd"))
-        except OSError:                                    # permission denied, or the process just exited
-            continue
-        for fd in sorted(fds, key=lambda n: (not n.isdigit(), int(n) if n.isdigit() else 0, n)):    # stable order
-            try:
-                target = os.readlink(sysfs.p(proc / "fd" / fd))
-            except OSError:
-                continue
-            if target in wanted or target.startswith("/dev/nvidia"):
-                found.append({"pid": int(proc.name), "comm": _name(proc, sysfs.read(proc / "comm", "?") or "?"), "node": target})
-                break
+    found = _holders(wanted)
     if found:
-        busy = _gpu_busy_pids()
-        if busy is not None:
-            found = [u for u in found if u["pid"] in busy]
-    return sorted(found, key=lambda u: u["pid"])
+        time.sleep(HOLD_RECHECK)
+        still = {u["pid"] for u in _holders(wanted)}
+        found = [u for u in found if u["pid"] in still]
+    return found
+
+
+DETACH_ANYWAY = "/run/surface-companion/detach-anyway"      # read by the detach handler (fixes/dgpu.GUARD_BODY)
+
+
+def _tell_the_guard(anyway: bool) -> None:
+    """This request runs the same detach handler as the hardware button, which would refuse again. Leave it a note
+    when "Detach anyway" was chosen; it counts for a minute and is removed once used."""
+    try:
+        flag = sysfs.p(DETACH_ANYWAY)
+        if anyway:
+            flag.parent.mkdir(parents=True, exist_ok=True)
+            flag.write_text("")
+        else:
+            flag.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def detach(force: bool = False) -> None:
     """Ask the embedded controller to release the clipboard latch.
 
-    Refuses while programs are using the discrete GPU (the GPU and touchscreen can break until a restart) unless
-    `force` is set.
+    Refuses while programs hold the discrete GPU (it would stay missing until a restart) unless `force` is set.
     """
     st = state()
     if st.get("mode") == "tablet":
@@ -161,7 +191,9 @@ def detach(force: bool = False) -> None:
         users = dgpu_users()
         if users:
             names = ", ".join(f"{u['comm']} (pid {u['pid']})" for u in users[:8]) + (" and more" if len(users) > 8 else "")
-            raise RuntimeError(f"The discrete GPU is in use by {names}. Close them first, or detach anyway.")
+            raise RuntimeError(f"The NVIDIA GPU is open in {names}. Close them first: if the base comes off now, the "
+                               "GPU stays missing until you restart.")
+    _tell_the_guard(force)
     fd = _open()
     try:
         fcntl.ioctl(fd, LATCH_REQUEST)
