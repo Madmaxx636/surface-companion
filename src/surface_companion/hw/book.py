@@ -102,6 +102,21 @@ def _name(proc, comm: str) -> str:
     return target.removesuffix(".py") or comm
 
 
+def _gpu_busy_pids() -> set[int] | None:
+    """Pids that nvidia-smi says have a graphics or compute context on the GPU; None when it can't tell (no driver,
+    no tool). A program that only has the graphics device open (many toolkits do, an on-screen keyboard included) is
+    not in this list and is no reason to refuse a detach."""
+    r = sysfs.run(["nvidia-smi", "pmon", "-c", "1"], timeout=15)
+    if r.returncode != 0:
+        return None
+    pids = set()
+    for line in (r.stdout or "").splitlines():
+        parts = line.split()
+        if len(parts) >= 3 and parts[0].isdigit() and parts[1].isdigit():
+            pids.add(int(parts[1]))
+    return pids
+
+
 def dgpu_users() -> list[dict]:
     """Processes that have the discrete GPU open: its render node or any /dev/nvidia* node.
 
@@ -126,6 +141,10 @@ def dgpu_users() -> list[dict]:
             if target in wanted or target.startswith("/dev/nvidia"):
                 found.append({"pid": int(proc.name), "comm": _name(proc, sysfs.read(proc / "comm", "?") or "?"), "node": target})
                 break
+    if found:
+        busy = _gpu_busy_pids()
+        if busy is not None:
+            found = [u for u in found if u["pid"] in busy]
     return sorted(found, key=lambda u: u["pid"])
 
 

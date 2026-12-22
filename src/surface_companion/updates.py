@@ -231,7 +231,7 @@ def _version(text: str) -> tuple:
     """Sorts 0.20.1~beta.2 before 0.20.1, and both after 0.20.0 (the same order apt uses)."""
     nums = [int(x) for x in re.findall(r"\d+", re.split(r"[~-]", text.lstrip("v"), maxsplit=1)[0])[:3]]
     nums += [0] * (3 - len(nums))
-    beta = re.search(r"(?:~|-)beta\.?(\d+)", text)
+    beta = re.search(r"(?:~|-|\.)beta\.?(\d+)", text)
     return tuple(nums) + ((0, int(beta.group(1))) if beta else (1, 0))
 
 

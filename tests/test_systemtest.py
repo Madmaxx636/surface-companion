@@ -513,3 +513,21 @@ def test_sleep_report_keeps_the_last_sleep_lines_of_the_previous_boot(root, monk
     r = sleep.report()
     assert "[integrity]" in r["lockdown"] and r["resume"] == "resume=UUID=abc"
     assert r["previous_boot"][-1].endswith("runtime resume failed") and len(r["previous_boot"]) == 2
+
+
+def test_only_programs_nvidia_smi_lists_block_the_detach(root, monkeypatch):
+    import subprocess as sp
+    from conftest import put as _put
+    from surface_companion import sysfs as _sysfs
+    from surface_companion.hw import book
+    gpu_world(root)
+    (root / "sys/bus/pci/devices/0000:02:00.0/drm/renderD129").mkdir(parents=True)
+    for pid, comm in ((1718, "osk-main"), (2000, "blender")):
+        _put(root, f"/proc/{pid}/comm", comm)
+        (root / f"proc/{pid}/fd").mkdir(parents=True, exist_ok=True)
+        (root / f"proc/{pid}/fd/3").symlink_to("/dev/dri/renderD129")
+    out = "# gpu pid type sm mem enc dec command\n    0   2000     G    1    0    0    0  blender\n"
+    monkeypatch.setattr(_sysfs, "run", lambda argv, **k: sp.CompletedProcess(argv, 0, out, ""))
+    assert [u["pid"] for u in book.dgpu_users()] == [2000]                 # the keyboard just has the node open
+    monkeypatch.setattr(_sysfs, "run", lambda argv, **k: sp.CompletedProcess(argv, 1, "", "no driver"))
+    assert [u["pid"] for u in book.dgpu_users()] == [1718, 2000]           # nvidia-smi can't tell: stay careful

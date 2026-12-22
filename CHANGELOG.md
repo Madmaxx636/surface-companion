@@ -6,6 +6,9 @@
   draws only with the CPU, and on a Surface Book that can be the NVIDIA chip, so the detach check named
   "python3" (the app itself) as using the GPU. The window now opens none, and programs it names are shown by name
   (Surface Companion, or the script) instead of "python3".
+- **Detach no longer refuses because a program merely has the NVIDIA chip's graphics device open** (the on-screen
+  keyboard did). Only programs `nvidia-smi` lists as running on the GPU block it; if `nvidia-smi` can't answer, the old
+  careful check still applies. The version parser also accepts GitHub's `0.20.1.beta.1` spelling.
 - **Virtual camera under Secure Boot.** The fix used to stop and ask you to install v4l2loopback-dkms and sign it
   yourself. It now makes a signing key the same way the Book 2 CPU-limit fix does (one restart, the blue key screen,
   password surface), then installs v4l2loopback-dkms and builds it signed.

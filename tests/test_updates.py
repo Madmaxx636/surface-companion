@@ -170,7 +170,7 @@ def test_app_status_says_when_a_newer_release_exists_and_survives_being_offline(
 def test_beta_versions_sort_before_their_release_and_after_the_one_before():
     v = updates._version
     assert v("0.20.0") < v("0.20.1~beta.1") < v("0.20.1~beta.2") < v("0.20.1") < v("0.21.0~beta.1")
-    assert v("v0.20.1-beta.3") == v("0.20.1~beta.3") and v("0.19.4") < v("0.20.0")
+    assert v("v0.20.1-beta.3") == v("0.20.1~beta.3") == v("0.20.1.beta.3") and v("0.19.4") < v("0.20.0")
 
 
 def _releases(*tags):
