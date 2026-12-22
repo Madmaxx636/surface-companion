@@ -354,11 +354,22 @@ def _run_watched(argv: list[str]) -> tuple[int, str, float]:
     return status, "".join(kept), time.monotonic() - started
 
 
+def _usage(args: list[str], name: str, what: str) -> bool:
+    """"--help" is a question to us, not a program to run."""
+    if args[:1] not in (["--help"], ["-h"]):
+        return False
+    print(f"Usage: {name} COMMAND [ARGUMENT]...\n{what}")
+    return True
+
+
 def game_main(argv: list[str] | None = None) -> int:
     """Start the game inside gamescope. If gamescope itself crashes straight away, start the game without it
     (and remember why) rather than leaving the player with a game that never opens."""
     import signal
     args = sys.argv[1:] if argv is None else argv
+    if _usage(args, "surface-companion-game", "Runs one Steam game inside gamescope when upscaling is on; as a launch "
+              "option: surface-companion-game %command%"):
+        return 0
     final = plan_game(args)
     if not final:
         return 2
@@ -404,6 +415,8 @@ def plan(steam: list[str], env: dict | None = None) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
+    if _usage(args, "surface-companion-steam", "Starts Steam inside gamescope when upscaling is on for the whole window."):
+        return 0
     final = plan(args)
     try:
         os.execvp(final[0], final)

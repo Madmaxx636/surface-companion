@@ -11,7 +11,7 @@ One app to control, fix and keep up to date a Microsoft Surface running Linux. I
 
 | | |
 |---|---|
-| ![First-run scan results](docs/screenshots/setup-results.png) | ![Fixes for your model](docs/screenshots/fixes-list.png) |
+| ![First start: choosing what to set up](docs/screenshots/setup-results.png) | ![Fixes for your model](docs/screenshots/fixes-list.png) |
 
 ## Screenshots
 
@@ -32,18 +32,19 @@ Taken on a Surface Laptop 3 with Ubuntu 26.04 (KDE). Simple view hides the advan
 | Display & keyboard | Screen brightness, keyboard backlight |
 | Performance & thermals | Surface power profile (Battery Saver / Recommended / Better / Best); live temperatures, fan speed and CPU throttling with a few minutes of history; every sensor on request |
 | Power & sleep | Sleep mode (modern standby or deep), lid action, lid wake, charge limit, battery health, sleep/hibernate now |
-| Touch & pen | Detect touchscreen and pen, restart `iptsd`, install touch support, check the sensors behind screen rotation |
+| Touch & pen | Detect touchscreen and pen, a touchpad click test that shows where a missed click is lost, restart `iptsd`, install touch support, check the sensors behind screen rotation |
 | Cameras | Which camera hardware you have, whether drivers, firmware and libcamera are in place, install camera support, a camera access (video group) fix, an optional virtual camera (v4l2loopback) with an on/off switch, IR cameras marked unsupported where they are, and (behind a warning) community camera drivers |
 | Surface Book | Every battery (screen and base), detach the screen (warns first if the NVIDIA GPU is in use), see tablet/laptop/studio mode, detach daemon status, discrete GPU power, install NVIDIA's driver (DKMS, with a Secure Boot terminal route) |
 | Fixes | Known workarounds from the linux-surface wiki, only the ones that apply to your model, each undoable, kept applied automatically and repaired after updates; live Wi-Fi/Bluetooth/WPA3 advisories for the Marvell card |
-| System test | 18 read-only health checks, hands-on tests (keyboard, mouse/touchpad/touch, speakers, ports, camera, Surface Book detach or Type Cover), a CPU stress test with a heat cut-off, and a copyable report |
+| System test | Read-only health checks, hands-on tests (keyboard, mouse/touchpad/touch, touchpad clicks, speakers, ports, camera, Surface Book detach or Type Cover), a timed sleep and wake test, a "does it work like Windows?" checklist, a CPU stress test with a heat cut-off, and a one-file diagnostic report |
 | Gaming | Steam games in gamescope with FSR upscaling, per game and chosen automatically for your graphics chip (or by hand, from 100% down to 25% of the screen); the NVIDIA graphics chip for games on Surface Books |
 | Software & updates | Add the linux-surface repository, install the kernel and drivers, check for and apply updates; start an older kernel if an update breaks something, and delete old kernels; make a setup folder for another Surface, download the newest Kubuntu and write an installer image to a USB stick (Advanced view) |
 
 A tray icon gives one-click performance profile switching.
 
-**First run.** The app scans your Surface, shows what it found (hardware, kernel running/installed/available, fixes that
-apply), offers to set things up, and gives a short guided tour. Reopen it from "Setup and tour..." at the bottom left.
+**First run.** The app checks your Surface, shows what it would set up (ticked where your model needs it), sets it up,
+carries on after a restart if one is needed (for example to accept the Secure Boot key), tests everything and says what
+works, then offers a short tour. Reopen it from "Setup and tour..." at the bottom left.
 
 **Fixes stay applied, for everyone.** The service applies the recommended fixes for your model, plus any optional fix
 you mark "Keep applied", by itself: a minute after start-up, once a day, and after every software update (apt, pacman
@@ -119,12 +120,15 @@ sudo ./install.sh
 Needs Python 3, PyGObject, PyQt6 and polkit; the script installs them with apt, dnf, pacman or zypper unless you pass
 `--no-deps`. `sudo ./install.sh --uninstall` removes it.
 
+Once installed it is in the application menu and, on KDE, in System Settings under System. `man surface-companion` and
+`man surface-companion-ctl` describe the commands.
+
 ## Update channels
 
 - **Stable** (the default) gets milestone releases: builds that were tested and checked together.
 - **Beta** gets every build as it is made, hotfixes first. Betas are marked as pre-releases on GitHub and can have
-  rough edges. A beta is versioned as the next release plus a tag (for example `0.20.1~beta.3`), so the stable
-  `0.20.1` always replaces it.
+  rough edges. A beta is versioned as the next release plus a tag (for example `0.21.0~beta.1`), so the stable
+  `0.21.0` always replaces it.
 
 Switch under About, "Update channel". On Debian-family systems the beta channel also adds an apt source
 (`/etc/apt/sources.list.d/surface-companion-beta.sources`, the `beta` suite), so `apt upgrade` and the software centre

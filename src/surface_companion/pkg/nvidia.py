@@ -169,9 +169,24 @@ def plan(dev: Device, d: dist.Distro) -> dict:
 
 
 def terminal_script(steps: list[dict]) -> str:
-    """Shell script that runs each step with sudo, stopping on the first failure."""
-    lines = ["set -e"]
+    """Shell script for a terminal, where the installer's own questions get answered, stopping on the first failure.
+    Root is asked for with pkexec (the desktop's password dialog), once for a run of steps, never with sudo."""
+    lines, root = ["set -e"], []
+
+    def flush():
+        if len(root) == 1:
+            lines.append("pkexec " + root[0])
+        elif root:
+            lines.append("pkexec sh -c " + shlex.quote("\n".join(["set -e", *root])))
+        root.clear()
     for s in steps:
-        if s["kind"] == "cmd":
-            lines.append(("" if s.get("as_user") else "sudo ") + " ".join(shlex.quote(a) for a in s["argv"]))
+        if s["kind"] != "cmd":
+            continue
+        line = " ".join(shlex.quote(a) for a in s["argv"])
+        if s.get("as_user"):          # an AUR helper runs as the person and asks for root itself
+            flush()
+            lines.append(line)
+        else:
+            root.append(line)
+    flush()
     return "\n".join(lines)

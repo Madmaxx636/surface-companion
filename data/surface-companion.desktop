@@ -6,6 +6,19 @@ Comment=Control and fix Microsoft Surface hardware on Linux
 Exec=surface-companion
 Icon=surface-companion
 Terminal=false
-Categories=System;Settings;HardwareSettings;
-Keywords=surface;brightness;performance;battery;pen;touch;camera;
+Categories=Settings;HardwareSettings;
+Keywords=surface;brightness;performance;battery;pen;touch;camera;sleep;detach;fixes;update;
+Actions=updates;fixes;test;
 StartupNotify=true
+
+[Desktop Action updates]
+Name=Updates
+Exec=surface-companion --page software
+
+[Desktop Action fixes]
+Name=Fixes
+Exec=surface-companion --page fixes
+
+[Desktop Action test]
+Name=System test
+Exec=surface-companion --page test

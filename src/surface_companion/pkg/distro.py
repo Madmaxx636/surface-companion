@@ -97,6 +97,7 @@ def installed_version(d: Distro, pkg: str) -> str | None:
             return r.stdout.strip()
     elif d.family == "arch":
         r = sysfs.run(["pacman", "-Q", pkg])
-        if r.returncode == 0:
-            return r.stdout.split()[1]
+        words = r.stdout.split()
+        if r.returncode == 0 and len(words) > 1:
+            return words[1]
     return None

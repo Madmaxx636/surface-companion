@@ -115,11 +115,21 @@ def test_no_gpu_or_already_loaded_or_immutable_are_blocked(root, monkeypatch):
     assert nvidia.plan(book(), distro("fedora", immutable=True))["blockers"]
 
 
-def test_terminal_script_runs_steps_with_sudo_and_quotes():
+def test_terminal_script_asks_with_a_desktop_dialog_never_sudo():
     s = nvidia.terminal_script([{"kind": "cmd", "argv": ["apt-get", "install", "-y", "nvidia-driver-580-open"]},
                                 {"kind": "write", "argv": []}])
-    assert s == "set -e\nsudo apt-get install -y nvidia-driver-580-open"
-    assert "sudo echo 'a b'" in nvidia.terminal_script([{"kind": "cmd", "argv": ["echo", "a b"]}])
+    assert s == "set -e\npkexec apt-get install -y nvidia-driver-580-open"
+    aur = nvidia.terminal_script([{"kind": "cmd", "argv": ["paru", "-S", "x"], "as_user": True}])
+    assert aur == "set -e\nparu -S x"
+
+
+def test_terminal_script_with_several_steps_asks_once_and_keeps_the_quoting():
+    import subprocess
+    script = nvidia.terminal_script([{"kind": "cmd", "argv": ["echo", "a b", "it's $HOME"]},
+                                     {"kind": "cmd", "argv": ["false"]}, {"kind": "cmd", "argv": ["echo", "not reached"]}])
+    assert script.count("pkexec") == 1 and "sudo" not in script
+    ran = subprocess.run(["bash", "-c", 'pkexec() { "$@"; }\n' + script], capture_output=True, text=True)
+    assert ran.stdout == "a b it's $HOME\n" and ran.returncode != 0          # stops at the first failure
 
 
 def test_daemon_refuses_noninteractive_install_when_secure_boot_is_on(gpu, monkeypatch):

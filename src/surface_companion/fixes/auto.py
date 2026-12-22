@@ -107,6 +107,15 @@ def record_manual_apply(path: Path, fid: str, options: dict | None = None) -> No
     save(path, st)
 
 
+def record_waiting(path: Path, fid: str, title: str, msg: str) -> None:
+    """Someone asked for this fix and it needs something from them first: not a failure, and no longer declined."""
+    st = load(path)
+    _drop(st["declined"], fid)
+    st["failures"].pop(fid, None)
+    _event(st, fid, title, "waiting", msg)
+    save(path, st)
+
+
 def record_manual_revert(path: Path, fid: str) -> None:
     st = load(path)
     _drop(st["applied"], fid)
@@ -261,8 +270,8 @@ def summary(path: Path, rows: list[dict] | None = None) -> dict:
 # ------------------------------------------------------------------ locking
 
 @contextmanager
-def lock(timeout: float = 600):
-    """One fix run at a time across the service and the repair job."""
+def lock(timeout: float = 600, waiting: Callable[[], None] | None = None):
+    """One fix run at a time across the service and the repair job. `waiting` is called once if another holds it."""
     LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
     with open(LOCK_PATH, "a") as fh:
         end = time.monotonic() + timeout
@@ -271,6 +280,9 @@ def lock(timeout: float = 600):
                 fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except OSError:
+                if waiting:
+                    waiting()
+                    waiting = None
                 if time.monotonic() > end:
                     raise RuntimeError("Another fix is being applied; try again in a moment") from None
                 time.sleep(1)

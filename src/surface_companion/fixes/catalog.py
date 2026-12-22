@@ -11,7 +11,7 @@ import urllib.request
 
 from .. import sysfs
 from ..device import REBOOT_PCI_MODELS, MARVELL_MODELS, INTEL_12TH, PINCTRL_ICELAKE, PINCTRL_TIGERLAKE
-from ..hw import bluetooth, camera as hwcamera, sleep as _sleep, wireless
+from ..hw import bluetooth, camera as hwcamera, sleep as _sleep, touchpad as hwtouchpad, wireless
 from ..pkg import planner as _planner
 from . import baseset, steam, dgpu, general, memory, models, pl4, community, virtualcam
 from . import bootloader
@@ -195,34 +195,69 @@ def _initramfs_revert(ctx: Ctx, log: Log) -> None:
 # ------------------------------------------------------------------ audio hiss
 
 AUTOMUTE_UNIT = "/etc/systemd/system/surface-companion-automute.service"
+AUTOMUTE_SCRIPT = "/usr/local/lib/surface-companion/automute.sh"
 
 
 def _automute_present(ctx: Ctx) -> bool:
-    return sysfs.have("amixer") and sysfs.run(["amixer", "-c", "0", "sget", "Auto-Mute Mode"]).returncode == 0
+    if not sysfs.have("amixer"):
+        return False
+    cards = [d.name[4:] for d in sysfs.glob("/proc/asound/card[0-9]*")] or ["0"]
+    return any(sysfs.run(["amixer", "-c", c, "sget", "Auto-Mute Mode"]).returncode == 0 for c in cards)
+
+
+def _automute_script(amixer: str) -> str:
+    """At start-up the sound card can appear after the unit starts (and is not always card 0), so this keeps trying
+    every card for a while instead of failing once."""
+    return f"""#!/bin/sh
+TRIES="${{1:-60}}"
+CARDS="${{SC_ASOUND:-/proc/asound}}"
+n=0
+while [ "$n" -lt "$TRIES" ]; do
+    for c in "$CARDS"/card[0-9]*; do
+        [ -e "$c" ] || continue
+        "{amixer}" -c "${{c##*/card}}" sset "Auto-Mute Mode" Disabled >/dev/null 2>&1 && exit 0
+    done
+    n=$((n + 1))
+    [ "$n" -lt "$TRIES" ] && sleep 1
+done
+echo "No sound card with an Auto-Mute Mode control showed up" >&2
+exit 1
+"""
+
+
+def _automute_detect(ctx: Ctx) -> str:
+    # the script is part of the fix: an install from before it (a unit that failed at boot) is "available" again,
+    # which is what makes the repair job replace it
+    return "applied" if is_managed(AUTOMUTE_UNIT) and is_managed(AUTOMUTE_SCRIPT) else "available"
 
 
 def _automute_apply(ctx: Ctx, log: Log) -> None:
     amixer = sysfs.run(["which", "amixer"]).stdout.strip() or "/usr/bin/amixer"
+    write_managed(AUTOMUTE_SCRIPT, _automute_script(amixer), 0o755)
     write_managed(AUTOMUTE_UNIT, f"""[Unit]
 Description=Disable speaker auto-mute (stops hiss with headphones on Surface)
 After=sound.target suspend.target hibernate.target hybrid-sleep.target
 
 [Service]
-Type=oneshot
-ExecStart={amixer} -c 0 sset "Auto-Mute Mode" Disabled
+Type=simple
+ExecStart={AUTOMUTE_SCRIPT}
 
 [Install]
 WantedBy=multi-user.target suspend.target hibernate.target hybrid-sleep.target
 """)
     _systemctl("daemon-reload", log=log)
-    _systemctl("enable", "--now", "surface-companion-automute.service", log=log)
+    _systemctl("reset-failed", "surface-companion-automute.service", log=log, check=False)
+    _systemctl("enable", "surface-companion-automute.service", log=log)
+    _systemctl("restart", "surface-companion-automute.service", log=log)
 
 
 def _automute_revert(ctx: Ctx, log: Log) -> None:
     _systemctl("disable", "--now", "surface-companion-automute.service", log=log, check=False)
     remove_managed(AUTOMUTE_UNIT)
+    remove_managed(AUTOMUTE_SCRIPT)
     _systemctl("daemon-reload", log=log)
-    sysfs.run(["amixer", "-c", "0", "sset", "Auto-Mute Mode", "Enabled"])
+    for d in sysfs.glob("/proc/asound/card[0-9]*"):
+        sysfs.run(["amixer", "-c", d.name[4:], "sset", "Auto-Mute Mode", "Enabled"])
 
 
 # ------------------------------------------------------------------ wake sources
@@ -603,6 +638,12 @@ def _has_touchpad() -> bool:
     return "touchpad" in (sysfs.read("/proc/bus/input/devices", "") or "").lower()
 
 
+def _flat_pads() -> bool:
+    """There are touchpads and none of them reports pressure, so pressure settings cannot do anything."""
+    found = hwtouchpad.pads()
+    return bool(found) and not any(p["pressure"] for p in found)
+
+
 _TP = models.quirk_fix("touchpad-pressure", """
 [Surface Companion touchpad pressure]
 MatchName=*Microsoft Surface*Touchpad*
@@ -853,7 +894,8 @@ def build() -> list[Fix]:
             "Adds reboot=pci to the kernel command line.",
             "Boot", WIKI + "Surface-Laptop-3", "recommended",
             applies=lambda c: c.dev.model_in(REBOOT_PCI_MODELS) and bootloader.can_manage(),
-            detect=lambda c: "applied" if bootloader.in_use("reboot=pci") else "available",
+            detect=lambda c: "applied" if bootloader.in_use("reboot=pci") or bootloader.in_config("reboot=pci")
+            else "available",
             apply=_pci_apply, revert=_pci_revert, reboot=True),
         Fix("psr-off", "Screen stays black after waking (Intel PSR)",
             "Adds i915.enable_psr=0 to the kernel command line, which turns off Intel Panel Self Refresh. It costs a "
@@ -891,8 +933,8 @@ def build() -> list[Fix]:
         Fix("audio-automute", "Hiss from speakers with headphones plugged in",
             "Disables the audio chip's Auto-Mute Mode, which causes hiss on many Surface models.",
             "Audio", WIKI + "Known-Issues-and-FAQ", "optional",
-            applies=lambda c: surface(c) and _automute_present(c),
-            detect=_file_state(AUTOMUTE_UNIT), apply=_automute_apply, revert=_automute_revert),
+            applies=lambda c: surface(c) and (_automute_present(c) or is_managed(AUTOMUTE_UNIT)),
+            detect=_automute_detect, apply=_automute_apply, revert=_automute_revert),
         Fix("gpe-lid", "Closing the lid wakes a sleeping device",
             "Blacklists the surface_gpe module. Needed on Surface Pro 4 and 5. Lid events may stop being "
             "reported on other models.",
@@ -958,11 +1000,16 @@ def build() -> list[Fix]:
             detect=_gnome_detect, apply=_gnome_apply, revert=_gnome_revert),
         Fix("touchpad-pressure", "Touchpad misses touches, or ignores a touch while you press (libinput)",
             "Tells libinput to treat lighter contact as a touch and to stop reading a firm press as a palm, for every "
-            "Surface touchpad. A press is then no longer dropped because the finger pressing it looked like a palm. "
-            "Adds a block to /etc/libinput/local-overrides.quirks; log out and back in afterwards. "
-            "Untested on hardware: the values are a starting point, so say if it helps or makes palms register.",
+            "Surface touchpad that reports pressure. A press is then no longer dropped because the finger pressing "
+            "it looked like a palm. Adds a block to /etc/libinput/local-overrides.quirks; log out and back in "
+            "afterwards. Untested on hardware: the values are a starting point, so say if it helps or makes palms "
+            "register. The touchpad click test on the System test page shows where a missed click is lost.",
             "Input", "https://wayland.freedesktop.org/libinput/doc/latest/device-quirks.html", "optional",
-            applies=lambda c: surface(c) and not c.dev.model_in(models.SLS1) and _has_touchpad(),
+            # not offered where it cannot work, but still listed there if it was applied, so it can be undone
+            applies=lambda c: (surface(c) and not c.dev.model_in(models.SLS1) and _has_touchpad()
+                               and (not _flat_pads() or _TP[0](c) == "applied")),
+            note=lambda c: ("This touchpad doesn't report pressure, so this does nothing here. You can undo it."
+                            if _flat_pads() else ""),
             detect=_TP[0], apply=_TP[1], revert=_TP[2]),
         Fix("thermald-config", "CPU throttles hard when hot",
             "Installs the linux-surface thermald configuration written for this model, so the CPU slows gently "
@@ -980,7 +1027,8 @@ def build() -> list[Fix]:
             "Switches the power profile by itself when the charger is plugged in or pulled out, for every user and "
             "desktop.", "Power", WIKI + "Supported-Devices-and-Features", "recommended",
             applies=lambda c: surface(c) and baseset.profiles_applies(c), detect=baseset.profiles_detect,
-            apply=baseset.profiles_apply, revert=baseset.profiles_revert, preview=baseset.profiles_preview),
+            apply=baseset.profiles_apply, revert=baseset.profiles_revert, preview=baseset.profiles_preview,
+            note=baseset.profiles_note),
         Fix("grub-default", "Start the Surface kernel by default",
             "Keeps the newest linux-surface kernel first in the boot menu, so a distribution kernel update can't "
             "take its place.", "Boot", general.WIKI_SETUP, "recommended",

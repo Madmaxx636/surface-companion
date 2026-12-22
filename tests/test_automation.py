@@ -1,11 +1,14 @@
 import os
 import struct
+import subprocess
 import time
 
 import pytest
 
 from conftest import put
-from surface_companion import actions, automation
+from surface_companion import actions, automation, records, sysfs
+from surface_companion.fixes import auto, baseset
+from surface_companion.fixes.base import MARK
 from surface_companion.hw import idle
 
 
@@ -302,6 +305,38 @@ def test_setup_starts_on_balanced_unless_you_already_chose(env):
     st.set("profile", "performance")
     a["finish_setup"].fn({})
     assert "power_modes" not in st.data                  # a choice you made is never overruled
+
+
+@pytest.fixture
+def with_charger_rule(root, monkeypatch):
+    """The "performance when plugged in" fix is in place, and settings are kept where the service keeps them."""
+    monkeypatch.setattr(sysfs, "run", lambda argv, **k: subprocess.CompletedProcess(argv, 0, "", ""))
+    put(root, "/sys/firmware/acpi/platform_profile", "balanced")
+    put(root, "/sys/firmware/acpi/platform_profile_choices", "low-power balanced performance")
+    rule = put(root, baseset.PROFILE_RULE, MARK + "rule\n")
+    st = actions.Settings(path=records.state_dir() / "settings.json")
+    return st, actions.build(st), rule
+
+
+def test_setup_turns_the_charger_rule_into_power_modes_so_only_one_switches(with_charger_rule):
+    st, a, rule = with_charger_rule
+    st.auto.ac_fn = lambda: True
+    a["finish_setup"].fn({})
+    assert st.data["power_modes"] == {"ac": "performance", "battery": "balanced"}      # what the rule did
+    assert not rule.exists()
+    assert baseset.profiles_detect(None) == "not-needed"                 # not offered again, to fight with the modes
+    assert "power-profiles" in auto.load(auto.system_state_path())["declined"]      # nor put back by the repairs
+
+
+def test_handing_back_to_the_system_keeps_the_charger_rule_and_a_choice_replaces_it(with_charger_rule):
+    st, a, rule = with_charger_rule
+    st.auto.ac_fn = lambda: True
+    a["set_profile"].fn({"profile": "system"})
+    a["set_power_modes"].fn({"ac": "system", "battery": "system"})
+    a["set_auto_profile"].fn({"battery": "system", "ac": "system"})
+    assert rule.exists() and baseset.profiles_detect(None) == "applied"
+    a["set_profile"].fn({"profile": "performance"})
+    assert not rule.exists() and baseset.profiles_detect(None) == "not-needed"
 
 
 def test_modes_ask_the_cpu_limits_for_a_matching_preset_without_raising_them(env, monkeypatch):

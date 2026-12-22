@@ -6,7 +6,7 @@ import os
 import struct
 import time
 
-from .. import sysfs
+from .. import records, sysfs
 
 DTX = "/dev/surface/dtx"
 _MODES = {0: "tablet", 1: "laptop", 2: "studio"}
@@ -242,7 +242,20 @@ def _bind_dgpu(g: dict, log, sleep) -> dict:
             "\n".join(_evidence())}
 
 
+GPU_RECORD = "gpu-recovery.json"
+
+
 def rescan_dgpu(log=lambda line: None, sleep=time.sleep, settle: float = 0.0) -> dict:
+    """`_rescan_dgpu`, keeping a record of what it saw when the GPU still is not usable, for the diagnostic report."""
+    res = _rescan_dgpu(log, sleep, settle)
+    if res["result"] != "detached":
+        g = dgpu()
+        if res["result"] in ("missing", "unknown") or not g or not g["driver"]:
+            records.save(GPU_RECORD, {"t": int(time.time()), "result": res["result"], "message": res["message"]})
+    return res
+
+
+def _rescan_dgpu(log, sleep, settle: float) -> dict:
     """Make the NVIDIA GPU show up again after the keyboard base was re-attached.
 
     Returns {"result": present | rescued | loaded | missing | detached | unknown, "message": str}. It only asks the PCI bus to

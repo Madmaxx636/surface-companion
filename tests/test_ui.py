@@ -532,7 +532,7 @@ def test_system_test_page_runs_checks_and_builds_a_report(root, monkeypatch):
     w.distro_name = "Ubuntu"
     page = w.pages["test"]
     page.update_state(w.state)
-    assert set(page.hands_rows) == {"keyboard", "pointer", "speakers", "ports", "camera", "detach"}
+    assert set(page.hands_rows) == {"keyboard", "pointer", "clicktest", "speakers", "ports", "camera", "detach"}
     assert page.hands_rows["detach"][0].title.text() == "Screen detach"
     page.run_all()
     for _ in range(120):
@@ -578,6 +578,19 @@ def test_fixes_page_shows_conflicts_without_an_apply_button_and_the_software_pag
     fx2 = dict(fx, id="x", status="available", note="")
     page.render([fx2])
     assert [b.text() for b in page.fix_widgets["x"].findChildren(QPushButton)] == ["Apply"]
+    fx3 = dict(fx, id="y", status="not-needed", note="The mode you chose decides this now.")
+    page.view_filter.setCurrentIndex(0)
+    page.render([fx3])
+    assert page.bucket(fx3) == "info"
+    card = page.fix_widgets.get("y")
+    if card is not None:                                  # Simple view leaves it out altogether
+        assert "Not needed" in [lb.text() for lb in card.findChildren(QLabel)]
+        assert [b.text() for b in card.findChildren(QPushButton)] == []
+    w.set_advanced(True, save=False)
+    page.render([fx3])
+    card = page.fix_widgets["y"]
+    assert "Not needed" in [lb.text() for lb in card.findChildren(QLabel)]
+    assert [b.text() for b in card.findChildren(QPushButton)] == []
     sw = w.pages["software"]
     data = {"distro": {"name": "Ubuntu", "family": "debian", "immutable": False},
             "system": {"kernel": "k", "surface_kernel": True, "repo": True, "secure_boot": "enabled", "tlp": False},
@@ -943,11 +956,14 @@ def test_setup_wizard_asks_questions_groups_the_list_and_keeps_conflicting_fixes
     assert "fix-sam-nowake" in on and "fix-kbd-wake-sam" not in on and "unticked" in dlg.setup_note.text()
     dlg.tree.setCurrentItem(dlg.nodes["fix-hibernate-swap"])
     assert "restart" in dlg.detail_flags.text().lower() and "Optional" in dlg.detail_flags.text()
-    # navigation: questions are skipped when there are none
-    dlg.stack.setCurrentIndex(4)
-    dlg.questions = []
-    dlg._back()
-    assert dlg.stack.currentIndex() == 2
+    # changing an answer later moves only the ticks that question is about
+    dlg.nodes["fix-zram-swap"].setCheckState(0, Qt.CheckState.Unchecked)
+    dlg.answer_boxes["keys"].setCurrentText("No")
+    on = {it["id"] for p, it in dlg.checks if p.isChecked()}
+    assert on == {"fix-hibernate-swap", "fix-sam-nowake"}
+    dlg.answer_boxes["keys"].setCurrentText("Yes")
+    on = {it["id"] for p, it in dlg.checks if p.isChecked()}
+    assert on == {"fix-hibernate-swap", "fix-kbd-wake-sam"}
 
 
 def test_performance_page_has_windows_style_power_modes_for_each_power_source(root, monkeypatch):
@@ -1084,4 +1100,19 @@ def test_fixes_page_groups_by_category_opens_sections_with_something_to_do_and_f
     page._toggled("Power", False)                                                    # closing a section sticks
     page.render(data)
     assert not page.list.itemAt(0).widget().findChild(Collapsible).opened
+    w.close()
+
+
+def test_full_diagnostic_report_button_saves_what_the_service_returns(root, monkeypatch, tmp_path):
+    from PyQt6.QtWidgets import QFileDialog
+    app, w, saved = _win(monkeypatch)
+    w.state = _base_state()
+    page = w.pages["test"]
+    asked = {}
+    monkeypatch.setattr(page.b, "call", lambda action, args=None, ok=None, err=None: (asked.update(a=action), ok("REPORT TEXT")))
+    out = tmp_path / "r.txt"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (str(out), "")))
+    page.full_btn.click()
+    assert asked["a"] == "get_diagnostics"
+    assert out.read_text().startswith("REPORT TEXT") and "ERRORS SEEN BY THE WINDOW" in out.read_text()
     w.close()

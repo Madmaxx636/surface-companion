@@ -54,7 +54,7 @@ def start(seconds: int, which: str, popen=None):
     env = offload_env(which)
     env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(Path(__file__).resolve().parents[1]), env.get("PYTHONPATH", "")]))
     proc = (popen or subprocess.Popen)([sys.executable, "-m", "surface_companion.gpuburn", str(seconds), which], env=env,
-                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace")
 
     def read():
         try:

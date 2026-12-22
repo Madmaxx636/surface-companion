@@ -1,0 +1,52 @@
+.TH SURFACE\-COMPANIOND 8 "December 2026" "Surface Companion" "System Administration"
+.SH NAME
+surface\-companiond \- Surface Companion background service
+.SH SYNOPSIS
+.B surface\-companiond
+.RI [ OPTION ]
+.SH DESCRIPTION
+The root service behind
+.BR surface\-companion (1).
+It owns
+.I org.surfacecompanion.Daemon
+on the system bus and asks polkit before every change. systemd starts it as
+.IR surface\-companion.service ;
+there is normally no need to run it by hand.
+.SH OPTIONS
+.TP
+.BR \-\-diag " [" \fIFILE\fR "]"
+Run every check and write one text report to
+.IR FILE ,
+or to the screen. Needs administrator rights.
+.TP
+.B \-\-repair
+Apply and repair fixes once, then exit. Run by
+.I surface\-companion\-repair.service
+after updates.
+.TP
+.B \-\-update
+Install updates once if automatic updates are on, then exit. Run by
+.IR surface\-companion\-update.service .
+.TP
+.B \-\-update\-app
+Install the newest Surface Companion release now, whatever the automatic\-update setting.
+.TP
+.B \-\-watch
+Warn when the NVIDIA GPU disconnects. Run by
+.IR surface\-companion\-watch.service .
+.TP
+.B \-\-dgpu\-users
+Print the programs using the discrete GPU and exit 1 if there are any. Used by the Surface Book detach handler.
+.TP
+.BR \-\-help ", " \-\-version
+Show the options, or the version, and exit.
+.TP
+.BR \-\-session ", " \-\-insecure\-no\-auth
+Run on the session bus, without authorisation. For development only.
+.SH FILES
+.TP
+.I /var/lib/surface\-companion/
+The service's settings and records.
+.SH SEE ALSO
+.BR surface\-companion (1),
+.BR surface\-companion\-ctl (1)

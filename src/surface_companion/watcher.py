@@ -105,7 +105,7 @@ def run() -> int:
     watch = Watch(slot, desktop_notify, recover=recover_in_background)
     print(f"Watching the NVIDIA GPU on PCIe port {slot}", flush=True)
     with subprocess.Popen(["journalctl", "-f", "-n", "0", "-o", "json", "_TRANSPORT=kernel", "+",
-                           f"_SYSTEMD_UNIT={DTX_UNIT}"], stdout=subprocess.PIPE, text=True) as follow:
+                           f"_SYSTEMD_UNIT={DTX_UNIT}"], stdout=subprocess.PIPE, text=True, errors="replace") as follow:
         for raw in follow.stdout:
             try:
                 entry = json.loads(raw)

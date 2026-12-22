@@ -53,7 +53,7 @@ def report() -> dict:
            "disk": (sysfs.read("/sys/power/disk", "") or "").strip(),
            "resume": next((x for x in (sysfs.read("/proc/cmdline", "") or "").split() if x.startswith("resume")), ""),
            "previous_boot": []}
-    r = sysfs.run(["journalctl", "-b", "-1", "-k", "--no-pager", "-o", "short-monotonic", "-n", "600"], timeout=20)
+    r = sysfs.run(["journalctl", "-b", "-1", "-k", "--no-pager", "--no-hostname", "-o", "short-monotonic", "-n", "600"], timeout=20)
     if r.returncode == 0:
         lines = [ln for ln in r.stdout.splitlines() if any(k.lower() in ln.lower() for k in SLEEP_LINE)]
         out["previous_boot"] = [ln[:200] for ln in lines[-25:]]

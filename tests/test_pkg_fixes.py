@@ -979,6 +979,23 @@ def test_touchpad_pressure_quirk_is_optional_added_and_removed_cleanly(root):
     assert "touchpad-pressure" not in [r["id"] for r in evaluate(sls)]
 
 
+def test_the_pressure_quirk_is_not_offered_to_a_touchpad_that_reports_no_pressure(root):
+    def pad(axes):
+        put(root, "/proc/bus/input/devices", 'I: Bus=0018 Vendor=045e Product=09af Version=0100\n'
+            'N: Name="Microsoft Surface 045E:09AF Touchpad"\nH: Handlers=mouse2 event7\nB: ABS=' + axes + '\n')
+    c = Ctx(mkdev("Surface Laptop 3"), mkdistro("ubuntu", "debian"))
+
+    def row():
+        return next((r for r in evaluate(c) if r["id"] == "touchpad-pressure"), None)
+    pad("2e0800000000003")                              # position and contact only: a Surface Laptop 3
+    assert row() is None
+    pad("6e0800000000003")                              # with pressure
+    assert row()["status"] == "available" and not row()["note"]
+    next(f for f in catalog.build() if f.id == "touchpad-pressure").apply(c, lambda m: None)
+    pad("2e0800000000003")                              # applied by an earlier version: still there to undo
+    assert row()["status"] == "applied" and "does nothing here" in row()["note"]
+
+
 # ---------------------------------------------------------------- fixes from the linux-surface issue tracker
 
 def _ctx(model, family="tablet"):

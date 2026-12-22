@@ -1,10 +1,13 @@
 """Small reusable widgets shared by the pages."""
 from __future__ import annotations
 
-from PyQt6.QtCore import QPropertyAnimation, QRectF, Qt, pyqtProperty, pyqtSignal, QEasingCurve, QTimer
+from PyQt6 import sip
+from PyQt6.QtCore import (QEasingCurve, QEvent, QObject, QPropertyAnimation, QRectF, Qt, QTimer, pyqtProperty,
+                          pyqtSignal)
 from PyQt6.QtGui import QColor, QPainter, QPainterPath, QPen
-from PyQt6.QtWidgets import (QAbstractButton, QButtonGroup, QFrame, QHBoxLayout, QLabel, QPlainTextEdit,
-                             QPushButton, QSizePolicy, QSlider, QVBoxLayout, QWidget)
+from PyQt6.QtWidgets import (QAbstractButton, QAbstractSlider, QAbstractSpinBox, QButtonGroup, QComboBox, QFrame,
+                             QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QSizePolicy, QSlider,
+                             QTabBar, QTreeWidget, QVBoxLayout, QWidget)
 
 from . import theme
 
@@ -160,11 +163,17 @@ class Row(QWidget):
         lay.addLayout(col, 1)
         self.control = control
         if control is not None:
+            for part in (control, getattr(control, "slider", None)):       # what a screen reader calls it
+                if part is not None and not part.accessibleName():
+                    part.setAccessibleName(title)
+                    part.setAccessibleDescription(desc)
             lay.addWidget(control, 0, Qt.AlignmentFlag.AlignVCenter)
 
     def set_desc(self, t: str):
         self.desc.setText(t)
         self.desc.setVisible(bool(t))
+        if self.control is not None:
+            self.control.setAccessibleDescription(t)
 
 
 class SliderRow(QWidget):
@@ -346,3 +355,56 @@ class Sparkline(QWidget):
         col = QColor(c.get(self.color, c["accent"]))
         p.setPen(QPen(col, 1.8))
         p.drawPath(path)
+
+
+class _FocusRing(QWidget):
+    """A ring drawn inside the control the keyboard is on."""
+    def __init__(self, target: QWidget):
+        super().__init__(target)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setGeometry(target.rect())
+        self.show()
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(QColor(theme.colors()["text"]), 2))
+        target = self.parentWidget()
+        area = target.tabRect(target.currentIndex()) if isinstance(target, QTabBar) else self.rect()
+        p.drawRoundedRect(QRectF(area).adjusted(1, 1, -1, -1), 8, 8)
+
+
+class FocusRings(QObject):
+    """Shows where the keyboard is: a ring on a control reached with Tab or a shortcut, none after a click or a tap.
+    Install it on the application and remove it (`app.removeEventFilter`) before the application is torn down."""
+    CONTROLS = (QAbstractButton, QAbstractSlider, QAbstractSpinBox, QComboBox, QLineEdit, QTabBar, QTreeWidget)
+    KEYBOARD = (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason, Qt.FocusReason.ShortcutFocusReason)
+
+    def __init__(self):
+        super().__init__()
+        self.ring: _FocusRing | None = None
+
+    def target(self) -> QWidget | None:
+        """The control wearing the ring."""
+        return self.ring.parentWidget() if self.ring is not None and not sip.isdeleted(self.ring) else None
+
+    def clear(self) -> None:
+        if self.target() is not None:
+            self.ring.hide()
+            self.ring.deleteLater()
+        self.ring = None
+
+    def eventFilter(self, obj, event):
+        kind = event.type()
+        if kind not in (QEvent.Type.FocusIn, QEvent.Type.FocusOut, QEvent.Type.Resize):
+            return False
+        if kind == QEvent.Type.FocusIn and isinstance(obj, self.CONTROLS):
+            self.clear()
+            if event.reason() in self.KEYBOARD:
+                self.ring = _FocusRing(obj)
+        elif self.ring is not None and obj is self.target():
+            if kind == QEvent.Type.FocusOut and event.reason() != Qt.FocusReason.PopupFocusReason:
+                self.clear()                       # a drop-down list opening keeps the ring where it was
+            elif kind == QEvent.Type.Resize:
+                self.ring.setGeometry(obj.rect())
+        return False

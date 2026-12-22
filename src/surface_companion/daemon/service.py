@@ -22,7 +22,8 @@ gi.require_version("Gio", "2.0")
 from gi.repository import Gio, GLib  # noqa: E402
 
 from .. import actionlog, errorlog, __version__, actions, sysfs  # noqa: E402
-from ..hw import throttle  # noqa: E402
+from ..hw import sleeptest, throttle  # noqa: E402
+from ..fixes.base import WAITING_PREFIX, WaitingForUser  # noqa: E402
 
 NAME = "org.surfacecompanion.Daemon"
 PATH = "/org/surfacecompanion/Daemon"
@@ -126,6 +127,9 @@ class Daemon:
             msg = act.fn(args, out)
             actionlog.record(f"finished: {msg if isinstance(msg, str) else 'ok'}")
             self._emit("JobFinished", "(sbs)", (job, True, msg if isinstance(msg, str) else json.dumps(msg)))
+        except WaitingForUser as e:                          # not a failure: something for the person to do first
+            actionlog.record(f"waiting: {e}")
+            self._emit("JobFinished", "(sbs)", (job, False, WAITING_PREFIX + str(e)))
         except Exception as e:  # noqa: BLE001
             actionlog.record(f"failed: {e}")
             errorlog.record("daemon: job", exc=e, level="warning" if isinstance(e, (ValueError, RuntimeError)) else "error")
@@ -168,6 +172,8 @@ class Daemon:
     # -- sleep/resume: firmware often resets performance mode, so put saved settings back
     def on_login1(self, conn, sender, path, iface, signal, params):
         if signal == "PrepareForSleep" and not params.unpack()[0]:
+            # a sleep test is judged here, not only when a window asks: a later restart must not look like a failed wake
+            GLib.timeout_add_seconds(8, lambda: sleeptest.result() and False)
             sysfs.run(["systemctl", "start", "--no-block", "surface-companion-update.service"], timeout=20)
             errs = self.settings.reapply()
             if errs:
@@ -204,10 +210,13 @@ class Daemon:
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="surface-companiond")
+    ap.add_argument("--version", action="version", version=f"surface-companiond {__version__}")
     ap.add_argument("--session", action="store_true", help="use the session bus (development)")
     ap.add_argument("--insecure-no-auth", action="store_true", help="skip polkit (development only)")
     ap.add_argument("--dgpu-users", action="store_true",
                     help="print programs using the discrete GPU; exit 1 if there are any (used by the detach handler)")
+    ap.add_argument("--diag", nargs="?", const="-", metavar="FILE",
+                    help="run every check and write one text report (to FILE, or the screen); needs administrator rights")
     ap.add_argument("--repair", action="store_true",
                     help="apply and repair fixes once, then exit (run by surface-companion-repair.service after updates)")
     ap.add_argument("--watch", action="store_true",
@@ -238,6 +247,14 @@ def main(argv=None):
         from ..fixes import auto
         if updates.load()["enabled"] and auto.wait_for_package_manager():
             updates.run(lambda line: print(line, flush=True))
+        return 0
+    if a.diag:
+        from .. import diag, fixes
+        text = diag.collect(actions.get_device(), actions.get_distro(), fixes_rows=fixes.evaluate(actions._ctx()))
+        if a.diag == "-":
+            print(text)
+        else:
+            print(diag.write(a.diag, text))
         return 0
     if a.dgpu_users:
         from ..hw import book

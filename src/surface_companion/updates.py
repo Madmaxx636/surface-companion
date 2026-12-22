@@ -12,11 +12,12 @@ import json
 import os
 import re
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Callable
 
-from . import __version__, automation, errorlog, kernels, sysfs
+from . import __version__, automation, errorlog, kernels, sysfs, records
 from .hw import battery
 from .pkg import catalog, distro as dist, usbkit
 
@@ -31,6 +32,23 @@ def state_path() -> Path:
     return Path(os.environ.get("SC_STATE_DIR", "/var/lib/surface-companion")) / "updates.json"
 
 
+def _fits(key: str, v) -> bool:
+    """A saved value has the shape this version writes. Anything else is left at its default."""
+    if key in ("enabled", "force"):
+        return isinstance(v, bool)
+    if key == "last_run":
+        return records.number(v)
+    if key == "channel":
+        return v in CHANNELS
+    if key == "result":
+        return v is None or (isinstance(v, dict) and records.stamp(v.get("t")) and isinstance(v.get("updated", {}), dict)
+                             and all(isinstance(v.get(k, []), list) for k in ("errors", "warnings", "packages")))
+    if key == "running":
+        return v is None or (isinstance(v, dict) and records.number(v.get("t")) and isinstance(v.get("text"), str)
+                             and (v.get("percent") is None or records.number(v["percent"])))
+    return True
+
+
 def load() -> dict:
     s = {"enabled": False, "parts": {p: True for p in PARTS}, "last_run": 0, "force": False, "result": None,
          "running": None, "channel": "stable"}
@@ -38,8 +56,10 @@ def load() -> dict:
         saved = json.loads(state_path().read_text())
     except (OSError, ValueError):
         saved = {}
-    parts = saved.pop("parts", {})
-    s.update(saved)
+    saved = saved if isinstance(saved, dict) else {}
+    parts = saved.pop("parts", None)
+    parts = parts if isinstance(parts, dict) else {}
+    s.update({k: v for k, v in saved.items() if _fits(k, v)})
     if "surface" not in parts and "system" in parts:      # before 0.9.1 this was "every system package"
         parts["surface"] = parts["system"]
     s["parts"].update({k: bool(v) for k, v in parts.items() if k in PARTS})
@@ -294,6 +314,13 @@ def update_app(family: str, log: Log, opener=urllib.request.urlopen) -> str | No
 
 # ------------------------------------------------------------------ one run
 
+def _why(e: BaseException) -> str:
+    """An error in words. A network error's own text is wrapped in <...>, which a notification takes for formatting
+    and hides, leaving "app:" and nothing else."""
+    if isinstance(e, urllib.error.URLError) and not isinstance(e, urllib.error.HTTPError):
+        return f"couldn't reach the download server ({e.reason})"
+    return str(e).strip() or type(e).__name__
+
 def run(log: Log, family: str | None = None, now: Callable[[], float] = time.time) -> dict | None:
     s = load()
     if not s["enabled"]:
@@ -318,8 +345,8 @@ def run(log: Log, family: str | None = None, now: Callable[[], float] = time.tim
         try:
             updated[part] = step()
         except Exception as e:  # noqa: BLE001 - one failing part must not stop the others
-            log(f"{part}: {e}")
-            errors.append(f"{part}: {e}")
+            log(f"{part}: {_why(e)}")
+            errors.append(f"{part}: {_why(e)}")
             errorlog.record(f"updates: {part}", exc=e, level="warning")
     s = load()                                 # settings may have changed while this ran
     result = {"t": int(now()), "updated": updated, "errors": errors, "warnings": warnings, "restart": restart_needed(family), "packages": names[:20],
@@ -349,5 +376,5 @@ def describe(result: dict) -> tuple[str, str] | None:
             text += " Some updates failed."
         return "Updates installed", text
     if result.get("errors"):
-        return "An update failed", result["errors"][0]
+        return "An update failed", str(result["errors"][0])
     return None

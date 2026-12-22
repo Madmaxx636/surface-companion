@@ -1,0 +1,44 @@
+.TH SURFACE\-COMPANION\-CTL 1 "December 2026" "Surface Companion" "User Commands"
+.SH NAME
+surface\-companion\-ctl \- Surface Companion from the command line
+.SH SYNOPSIS
+.B surface\-companion\-ctl
+.I COMMAND
+.RI [ ARGUMENT ]
+.SH DESCRIPTION
+A small command\-line front end to the same background service the window uses; the desktop widget runs it.
+Changes ask for authorisation the same way as in the window.
+.SH COMMANDS
+.TP
+.B state
+Print what the widget shows, as JSON.
+.TP
+.BI profile " ID"
+Switch the performance profile, for example
+.BR balanced .
+.B system
+hands control back to the system.
+.TP
+.BI keyboard " LEVEL"
+Set the keyboard backlight level.
+.TP
+.BR open " [" \fIPAGE\fR "]"
+Show the window, starting the app if it isn't running.
+.TP
+.B detach
+Show the Surface Book page and start detaching the screen.
+.TP
+.BR diag " [" \fIFILE\fR "]"
+Run every check and save one text report, by default in your home folder. Names, addresses and serial numbers are
+removed.
+.TP
+.B dry\-run
+Print what setting up would do, changing nothing.
+.TP
+.BR \-\-help ", " \-\-version
+Show the commands, or the version, and exit.
+.SH EXIT STATUS
+0 on success, 1 when the service reports a problem, 2 for a command it does not know.
+.SH SEE ALSO
+.BR surface\-companion (1),
+.BR surface\-companiond (8)

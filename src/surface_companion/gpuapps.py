@@ -40,7 +40,9 @@ def settings() -> dict:
         data = json.loads(_config().read_text())
     except (OSError, ValueError):
         data = {}
-    return {"automatic": data.get("automatic", True), "apps": data.get("apps", {})}
+    data = data if isinstance(data, dict) else {}
+    apps = data.get("apps")
+    return {"automatic": bool(data.get("automatic", True)), "apps": apps if isinstance(apps, dict) else {}}
 
 
 def _save(data: dict) -> None:

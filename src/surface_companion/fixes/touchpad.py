@@ -7,11 +7,11 @@ from __future__ import annotations
 
 import json
 import os
-import re
 from pathlib import Path
 
 from .. import sysfs
-from .base import Ctx, Log
+from ..hw.touchpad import pads
+from .base import Log
 
 RC = "kcminputrc"
 KEYS = ("ClickMethod", "TapToClick")
@@ -20,19 +20,6 @@ KEYS = ("ClickMethod", "TapToClick")
 def _kde() -> bool:
     return "kde" in os.environ.get("XDG_CURRENT_DESKTOP", "").lower() and sysfs.have("kwriteconfig6") \
         and sysfs.have("kreadconfig6")
-
-
-def pads() -> list[dict]:
-    """Touchpads from /proc/bus/input/devices: name, vendor, product (decimal, as KDE writes them), event node."""
-    out = []
-    for block in (sysfs.read("/proc/bus/input/devices", "") or "").split("\n\n"):
-        name = re.search(r'^N: Name="(.*)"', block, re.M)
-        ident = re.search(r"^I: .*Vendor=(\w+) Product=(\w+)", block, re.M)
-        ev = re.search(r"\b(event\d+)\b", block)
-        if name and ident and ev and re.search(r"touchpad", name.group(1), re.I):
-            out.append({"name": name.group(1), "vendor": int(ident.group(1), 16),
-                        "product": int(ident.group(2), 16), "event": ev.group(1)})
-    return out
 
 
 def _groups(pad: dict) -> list[str]:
@@ -67,6 +54,8 @@ def restore(log=lambda m: None) -> bool:
     try:
         before = json.loads(m.read_text())
     except (OSError, ValueError):
+        return False
+    if not isinstance(before, dict) or not all(isinstance(v, dict) for v in before.values()):
         return False
     if _kde():
         for pad in pads():

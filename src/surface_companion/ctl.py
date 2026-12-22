@@ -1,10 +1,11 @@
-"""Small command-line front end for the desktop widget (the Plasma widget runs these).
+"""Surface Companion from the command line. The desktop widget uses it too.
 
     surface-companion-ctl state            JSON of what the widget shows
     surface-companion-ctl profile ID       switch performance mode ("system" hands control back)
     surface-companion-ctl keyboard LEVEL   keyboard backlight level
     surface-companion-ctl open [PAGE]      show the window (starts the app if it isn't running)
     surface-companion-ctl detach           show the Book page and start detaching the screen
+    surface-companion-ctl diag [FILE]      run every check and save one text report (default: your home folder)
     surface-companion-ctl dry-run          print what setting up would do, changing nothing
 
 It talks to the same background service as the window, so changes ask for authorisation the same way.
@@ -13,6 +14,8 @@ from __future__ import annotations
 
 import json
 import sys
+
+from . import __version__
 
 NAME, PATH, IFACE = "org.surfacecompanion.Daemon", "/org/surfacecompanion/Daemon", "org.surfacecompanion.Daemon1"
 
@@ -73,6 +76,12 @@ def summary(st: dict) -> dict:
 
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv in (["--help"], ["-h"], ["help"]):
+        print(__doc__.strip())
+        return 0
+    if argv in (["--version"], ["-V"]):
+        print(f"surface-companion-ctl {__version__}")
+        return 0
     try:
         if argv[:1] == ["state"]:
             print(json.dumps(summary(call("get_state"))))
@@ -82,6 +91,13 @@ def main(argv=None) -> int:
             call("set_keyboard", {"level": int(argv[1])})
         elif argv == ["dry-run"]:
             print("\n".join(call("dry_run")))
+        elif argv[:1] == ["diag"] and len(argv) <= 2:
+            import os
+            from pathlib import Path
+            from . import device, diag
+            text = call("get_diagnostics", {})
+            target = Path(argv[1]) if len(argv) == 2 else Path.home() / diag.default_name(device.detect())
+            print(diag.write(target, text))
         elif argv[:1] == ["open"]:
             show_app(argv[1] if len(argv) > 1 else "")
         elif argv[:1] == ["detach"]:

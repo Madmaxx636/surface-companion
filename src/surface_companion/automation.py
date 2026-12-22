@@ -31,7 +31,8 @@ class AutoProfile:
         self._last: bool | None = None
 
     def config(self) -> dict | None:
-        return self.settings.data.get("auto_profile")
+        cfg = self.settings.data.get("auto_profile")
+        return cfg if isinstance(cfg, dict) and all(isinstance(cfg.get(k), str) for k in ("ac", "battery")) else None
 
     def configure(self, battery: str, ac: str) -> None:
         """Each value is a profile id or "system" (leave the profile alone for that source)."""
@@ -78,7 +79,8 @@ class KbdTimeout:
         self._dimmed_from: int | None = None
 
     def seconds(self) -> int | None:
-        return self.settings.data.get("kbd_timeout")
+        secs = self.settings.data.get("kbd_timeout")
+        return secs if isinstance(secs, int) and 1 <= secs <= 3600 else None
 
     def configure(self, seconds: int | None) -> None:
         if seconds in (None, 0):

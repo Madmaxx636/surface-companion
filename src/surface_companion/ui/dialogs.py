@@ -9,6 +9,7 @@ from PyQt6.QtWidgets import (QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QM
                              QScrollArea, QVBoxLayout)
 
 from .. import errorlog
+from ..fixes.base import WAITING_PREFIX
 from . import icons
 from .widgets import LogView, button, label
 
@@ -74,13 +75,14 @@ class JobDialog(QDialog):
 
     def _finish(self, ok, msg):
         self.finished_ok = ok
-        if not ok:
+        waiting = not ok and msg.startswith(WAITING_PREFIX)
+        if not ok and not waiting:
             errorlog.record(f"job: {self.windowTitle()}", msg, level="warning")
         self.clock.stop()
         self.bar.setRange(0, 100)
         self.bar.setValue(100 if ok else 0)
         self.now.setText("")
-        self.status.setText(("Done. " if ok else "Failed: ") + msg)
+        self.status.setText(msg if waiting else ("Done. " if ok else "Failed: ") + msg)
         self.close_btn.setEnabled(True)
         self.close_btn.setObjectName("primary")
         self.close_btn.style().unpolish(self.close_btn)

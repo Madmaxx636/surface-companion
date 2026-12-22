@@ -1,0 +1,10 @@
+# bash completion for surface-companion
+_surface_companion() {
+    local cur=${COMP_WORDS[COMP_CWORD]} prev=${COMP_WORDS[COMP_CWORD-1]}
+    if [[ $prev == --page ]]; then
+        COMPREPLY=($(compgen -W "overview performance tuning sleep display pen camera book software fixes test about" -- "$cur"))
+    else
+        COMPREPLY=($(compgen -W "--page --hidden --detach --help --version" -- "$cur"))
+    fi
+}
+complete -F _surface_companion surface-companion

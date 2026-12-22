@@ -1,0 +1,22 @@
+.TH SURFACE\-COMPANION\-STEAM 1 "December 2026" "Surface Companion" "User Commands"
+.SH NAME
+surface\-companion\-steam, surface\-companion\-game \- Steam and its games with upscaling
+.SH SYNOPSIS
+.B surface\-companion\-steam
+.RI [ "STEAM COMMAND" ]
+.br
+.B surface\-companion\-game
+.IR "GAME COMMAND"
+.SH DESCRIPTION
+Surface Companion uses these when upscaling is turned on. With games started one by one,
+.B surface\-companion\-game
+is each game's Steam launch option
+.RB ( "surface\-companion\-game %command%" )
+and runs that game inside gamescope. With the whole window chosen instead,
+.B surface\-companion\-steam
+starts Steam itself inside gamescope from the menu entry.
+Both run the command unchanged when upscaling is off or gamescope is missing. If gamescope crashes as a game
+starts, the game is started without it.
+.SH SEE ALSO
+.BR surface\-companion (1),
+.BR gamescope (1)

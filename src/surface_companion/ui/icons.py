@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import os
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
 from PyQt6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
@@ -102,6 +103,14 @@ DRAW = {"test": _test, "home": _home, "display": _sun, "performance": _gauge, "s
 
 def icon(name: str, color: str, size: int = 20) -> QIcon:
     return QIcon(_pm(size, color, DRAW[name]))
+
+
+def tray_icon() -> QIcon:
+    """The one-colour panel icon on desktops that paint it to match the panel, the coloured tile elsewhere."""
+    desktop = os.environ.get("XDG_CURRENT_DESKTOP", "").upper()
+    if "KDE" in desktop or "GNOME" in desktop:
+        return QIcon.fromTheme("surface-companion-symbolic", app_icon())
+    return app_icon()
 
 
 def app_icon() -> QIcon:

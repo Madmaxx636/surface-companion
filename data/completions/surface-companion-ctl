@@ -1,0 +1,16 @@
+# bash completion for surface-companion-ctl
+_surface_companion_ctl() {
+    local cur=${COMP_WORDS[COMP_CWORD]}
+    if ((COMP_CWORD == 1)); then
+        COMPREPLY=($(compgen -W "state profile keyboard open detach diag dry-run --help --version" -- "$cur"))
+        return
+    fi
+    ((COMP_CWORD == 2)) || return
+    case ${COMP_WORDS[1]} in
+        open) COMPREPLY=($(compgen -W "overview performance tuning sleep display pen camera book software fixes test about" -- "$cur")) ;;
+        profile) COMPREPLY=($(compgen -W "system $(cat /sys/firmware/acpi/platform_profile_choices 2>/dev/null)" -- "$cur")) ;;
+        keyboard) COMPREPLY=($(compgen -W "0 1 2 3" -- "$cur")) ;;
+        diag) compopt -o default ;;
+    esac
+}
+complete -F _surface_companion_ctl surface-companion-ctl

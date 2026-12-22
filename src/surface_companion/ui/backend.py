@@ -6,13 +6,16 @@ import os
 import traceback
 from pathlib import Path
 
-from .. import errorlog
+from .. import errorlog, sysfs
 from PyQt6.QtCore import QObject, QRunnable, QThreadPool, pyqtSignal, pyqtSlot
-from PyQt6.QtDBus import QDBus, QDBusConnection, QDBusMessage
+from PyQt6.QtDBus import QDBus, QDBusConnection, QDBusMessage, QDBusServiceWatcher
 
 NAME = "org.surfacecompanion.Daemon"
 PATH = "/org/surfacecompanion/Daemon"
 IFACE = "org.surfacecompanion.Daemon1"
+NOT_RUNNING = "The Surface Companion background service is not running"
+SERVICE_GONE = ("The background service stopped while this was running (it may have been updated or restarted). "
+                "Check whether the change was made, then try again.")
 
 
 class NoDaemon(Exception):
@@ -62,6 +65,9 @@ class Backend(QObject):
         self.has_daemon = False
         for sig, slot in (("JobOutput", self._on_output), ("JobFinished", self._on_finished)):
             self.bus.connect(NAME, PATH, IFACE, sig, slot)
+        # a job dies with the service, and then nothing would ever say it finished
+        self._watcher = QDBusServiceWatcher(NAME, self.bus, QDBusServiceWatcher.WatchModeFlag.WatchForUnregistration, self)
+        self._watcher.serviceUnregistered.connect(self._service_gone)
 
     # -- D-Bus signal slots
     @pyqtSlot(str, str)
@@ -81,6 +87,11 @@ class Backend(QObject):
         else:
             self._buffer.setdefault(job, []).append(("f", ok, msg))
 
+    def _service_gone(self, _name: str = "") -> None:
+        waiting, self._tracked = self._tracked, {}
+        for _on_line, on_done in waiting.values():
+            on_done(False, SERVICE_GONE)
+
     def track(self, job: str, on_line, on_done) -> None:
         """Attach to a running job, replaying anything that arrived before we asked."""
         done = False
@@ -92,6 +103,9 @@ class Backend(QObject):
                 done = True
         if not done:
             self._tracked[job] = (on_line, on_done)
+            bus = self.bus.interface()
+            if bus is not None and not bus.isServiceRegistered(NAME).value():
+                self._service_gone()                       # it stopped between answering and being listened to
 
     # -- calls
     def _blocking_call(self, action: str, args: dict):
@@ -128,10 +142,17 @@ class Backend(QObject):
         if act is None:
             raise ValueError(f"Unknown action: {action}")
         if act.polkit or act.job:
-            raise RuntimeError("The Surface Companion background service is not running, so changes can't be "
-                               "made. Install it with the installer, or start it with: "
-                               "sudo systemctl start surface-companion")
+            raise RuntimeError(NOT_RUNNING + ", so changes can't be made. Start it from the Home page, or install the "
+                               "app again if that doesn't work.")
         return act.fn(args)
+
+    def restart_service(self, ok=None, err=None) -> None:
+        """Start the background service, or start it again. systemd asks for the password in the desktop's own box."""
+        def work():
+            r = sysfs.run(["systemctl", "restart", "surface-companion.service"], timeout=180)
+            if r.returncode:
+                raise RuntimeError((r.stderr or r.stdout or "").strip() or "systemctl failed")
+        self.run_local(work, ok=ok, err=err)
 
     def _submit(self, fn, ok, err) -> None:
         self._next_id += 1

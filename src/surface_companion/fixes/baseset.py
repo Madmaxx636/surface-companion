@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import shutil
 
-from .. import sysfs
+from .. import records, sysfs
 from ..hw import perf
 from .base import Ctx, Log, sh, write_managed, remove_managed, is_managed
 from . import bootloader
@@ -23,8 +23,22 @@ def profiles_applies(c: Ctx) -> bool:
     return sysfs.p(PROFILE_CTL).exists() or shutil.which("powerprofilesctl") is not None
 
 
+APP_PROFILE_KEYS = ("power_modes", "auto_profile", "profile")    # settings that mean the app picks the profile
+
+
+def app_picks_profile() -> bool:
+    """A power mode, an automatic pair or a fixed profile chosen in the app, which the rule would fight with."""
+    return any(k in (records.load("settings.json") or {}) for k in APP_PROFILE_KEYS)
+
+
 def profiles_detect(c: Ctx) -> str:
-    return "applied" if is_managed(PROFILE_RULE) else "available"
+    if is_managed(PROFILE_RULE):
+        return "applied"
+    return "not-needed" if app_picks_profile() and perf.state()["available"] else "available"
+
+
+def profiles_note(c: Ctx) -> str:
+    return "The mode you chose on the Performance page decides this now." if profiles_detect(c) == "not-needed" else ""
 
 
 def profiles_apply(c: Ctx, log: Log) -> None:

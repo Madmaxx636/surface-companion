@@ -7,12 +7,13 @@ from __future__ import annotations
 
 import re
 import shutil
+import time
 from dataclasses import dataclass
 from typing import Callable
 
 from . import sysfs
 from .device import Device
-from .hw import battery, camera, display, pen, perf, sensors, sleep, thermal
+from .hw import battery, camera, display, pen, perf, sensors, sleep, sleeptest, thermal
 from .pkg import distro as dist, planner
 
 
@@ -237,7 +238,17 @@ def c_sleep(x: Ctx):
     note = ""
     if res is not None:
         note = " Deep idle time recorded." if res > 0 else " No deep idle time recorded yet; suspend once and check again."
-    return _r("sleep", t, "ok", f"Sleep mode {mem['current']} (available: {', '.join(mem['modes'])}).{note}")
+    detail = f"Sleep mode {mem['current']} (available: {', '.join(mem['modes'])}).{note}"
+    test = sleeptest.result()
+    state = test["state"]
+    when = time.strftime("%Y-%m-%d", time.localtime(test["t"])) if test.get("t") else ""
+    if state == "passed":
+        detail += f" Sleep test passed on {when}."
+    elif state not in ("none", "running"):
+        return _r("sleep", t, "fail" if state in ("no-wake", "no-sleep") else "warn",
+                  f"Sleep test on {when}: {test['message']}",
+                  "Run the sleep test again after changing something. The full diagnostic report includes its log.")
+    return _r("sleep", t, "ok", detail)
 
 
 def c_services(x: Ctx):
@@ -252,7 +263,7 @@ def c_services(x: Ctx):
         probs.append("thermald is installed but not running")
     failed = sysfs.run(["systemctl", "--failed", "--no-legend", "--plain"]).stdout.strip().splitlines()
     if failed:
-        probs.append(f"{len(failed)} failed system unit(s): " + ", ".join(ln.split()[0] for ln in failed[:3]))
+        probs.append(f"{len(failed)} failed system unit(s): " + ", ".join(ln.split()[0] for ln in failed[:3] if ln.strip()))
     if probs:
         return _r("services", t, "warn", "; ".join(probs) + ".", "", "performance" if "TLP" in probs[0] else None)
     return _r("services", t, "ok", "No failed units; no conflicting power tools found.")

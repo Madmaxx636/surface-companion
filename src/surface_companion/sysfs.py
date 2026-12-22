@@ -51,6 +51,7 @@ def have(cmd: str) -> bool:
 
 def run(argv: list[str], timeout: float = 10, **kw) -> subprocess.CompletedProcess:
     """Run a command, never raising on failure or a missing binary."""
+    kw.setdefault("errors", "replace")          # a stray byte in a kernel log must not stop whatever was reading it
     try:
         return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, **kw)
     except (OSError, subprocess.TimeoutExpired) as e:

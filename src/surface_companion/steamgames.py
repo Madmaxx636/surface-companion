@@ -90,7 +90,9 @@ def _state() -> dict:
         data = json.loads(_state_file().read_text())
     except (OSError, ValueError):
         data = {}
-    return {"managed": list(data.get("managed", [])), "declined": list(data.get("declined", []))}
+    data = data if isinstance(data, dict) else {}
+    return {k: [x for x in data[k] if isinstance(x, str)] if isinstance(data.get(k), list) else []
+            for k in ("managed", "declined")}
 
 
 def _save_state(state: dict) -> None:

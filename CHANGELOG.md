@@ -2,6 +2,71 @@
 
 ## Unreleased
 
+- **New first start.** The app checks your model and system, shows what it will set up on one screen (what your model
+  needs is already ticked), installs it with a line per step, and then tests your Surface and says what works and what
+  doesn't. If a restart is needed, including for the Secure Boot key, it tells you what the blue screen will ask,
+  carries on by itself after the restart and runs the tests then. Closing it early no longer counts as done: it asks
+  again after the next start-up, three times at most. Enter moves on rather than skipping, and the window fits a small
+  screen.
+- **Windows-parity checklist and "Check it with me".** A list of what a Surface does under Windows (sleep and wake,
+  touchpad, detach and re-attach, cameras, sound, updates, and more), scored per model from the health checks and your
+  answers. "Check it with me" goes through the things only you can judge, one at a time, with a way to try each.
+- **Sleep test.** Puts the computer to sleep, wakes it with the clock after 30 seconds and reports how it went:
+  woke by itself, needed a key, logged errors, or never woke (noticed at the next start-up, with that start-up's
+  log). The health check and the report show the last result.
+- **Full diagnostic report.** "Full diagnostic report…" on the System test page (or `surface-companion-ctl diag`, or
+  `pkexec surface-companiond --diag FILE`) runs every check and writes one text file with the score, every fix's
+  state, the sleep log of the previous start-up, the graphics cards, hardware errors, the last update run, what the
+  app changed recently and the last NVIDIA recovery that failed. Home folders, user names, MAC addresses, disk and
+  graphics-card IDs and serial numbers are removed.
+- **Touchpad click test.** For clicks you can hear but that do nothing: press the pad and see what it sent next to
+  what arrived, with where on the pad and how many fingers. It tells apart a press the touchpad missed, one lost in
+  software, and one that arrived as a right click. It is under Screen & Input, Touch & Pen, on the System test page
+  and in "Check it with me", and the last result goes into the diagnostic report.
+- **It sits in the desktop like a built-in tool.** KDE's System Settings lists it (under System, as "Surface"),
+  right-clicking its icon offers Updates, Fixes and System test, each command has a manual page
+  (`man surface-companion`), Tab completes them in bash, and software centres get its description and release list.
+- **Follows the accent colour you picked for your desktop,** in light and dark, and changes with it while open.
+- **On KDE and GNOME the tray icon is a single colour that matches the panel** instead of a blue tile.
+- **Notifications go through the desktop's notification service,** so clicking one opens the app and your
+  notification settings can treat them like any app's.
+- **Ctrl+Q quits, Ctrl+W closes the window and F5 refreshes,** and the window opens at the size you left it.
+- **Search boxes and drop-down lists** have the same rounded look as the rest of the app.
+- **Using the keyboard:** Tab now shows which control you are on, and screen readers announce switches and sliders by
+  name.
+- **A stopped background service has a "Start it" button,** which asks for your password in the desktop's own box,
+  instead of giving you a command to type. The About page does the same when the service is older than the window.
+- **Every command answers `--help`,** and `surface-companion`, `-ctl` and `companiond` also `--version`.
+- **From this version on, updating leaves a background service you switched off switched off.** Before, every update
+  turned them all back on.
+- **`install.sh` now installs the Steam upscaling commands** (`surface-companion-steam` and `-game`); before, only the
+  .deb had them.
+- **"Touchpad misses touches" is no longer offered where it cannot work.** It only changes pressure settings, and some
+  Surface touchpads, the Surface Laptop 3's among them, report no pressure. If you switched it on there, it did
+  nothing; it stays listed so you can undo it.
+- **Speaker auto-mute fix failed at start-up.** On a computer where the sound card appears late, its service gave up
+  and showed as a failed unit. It now waits for the card, and existing installs are repaired.
+- **Updating the app from inside the app** could stop the update half way, because installing it restarts the service
+  that was running the package manager. The app's own package is now installed separately, after the others, and
+  installing this version from an older one's "Update all" waits for the package manager before restarting anything.
+- **A fix that is waiting for you** (a restart, the Secure Boot key) is no longer reported as failed.
+- **The restart-hang fix for the Surface Laptop 3 and Book 3 (`reboot=pci`) reported that it failed** even though it
+  had worked, until the next restart.
+- **On Fedora, fixes that add a boot option reported failure** after adding it.
+- **"Performance when plugged in" and the power modes no longer fight.** Both switched the power profile when the
+  charger went in, and whichever ran last won. The power modes now take over: setup carries the fix's behaviour into
+  them, and choosing a mode or profile removes the old rule. The fix then shows as "Not needed".
+- **The NVIDIA installer no longer uses `sudo`.** When it has to run in a terminal (with Secure Boot on), it now asks
+  for your password in the desktop's own password box.
+- **Opening the app again brings up the copy that is already running,** in front of other windows, instead of starting
+  a second one with its own tray icon and setup window.
+- **"An update failed" now says why.** A network error's message was wrapped in `<…>`, which the notification took for
+  formatting and hid, leaving only "app:".
+- **A background service that stops during a change** (a crash, or a restart by a package update) no longer leaves the
+  window waiting for ever.
+- **A damaged settings or state file** is now ignored; before, it could stop the service or the window from starting.
+  An unreadable byte in a command's output (kernel logs can have them) no longer stops a check either.
+- **A user or computer name that is also a folder name** ("dev", "run") no longer rewrites system paths in the bug log.
 - **Surface Book: the app no longer blocks its own detach.** Every Qt window opens the graphics device, even one that
   draws only with the CPU, and on a Surface Book that can be the NVIDIA chip, so the detach check named
   "python3" (the app itself) as using the GPU. The window now opens none, and programs it names are shown by name

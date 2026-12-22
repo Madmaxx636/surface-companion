@@ -18,6 +18,9 @@ class WaitingForUser(RuntimeError):
     """Not a failure: the fix can go ahead once the person has done something (restart and enrol a key, for one)."""
 
 
+WAITING_PREFIX = "Waiting for you: "      # how a job's result says so to the window, which only gets a line of text
+
+
 @dataclass
 class Ctx:
     dev: Device

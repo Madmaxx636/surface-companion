@@ -52,7 +52,7 @@ def release_of(disk_info: str) -> str:
     """The Ubuntu release from the image's .disk/info, for example "Kubuntu 26.04.1 LTS ..."."""
     if not disk_info.startswith("Kubuntu"):
         raise MediaBuildError("Only Kubuntu images are supported so far.")
-    version = ".".join(disk_info.split()[1].split(".")[:2])
+    version = ".".join((disk_info.split() + [""])[1].split(".")[:2])
     named = re.search(r'"([A-Za-z]+) [A-Za-z]+"', disk_info)             # Kubuntu 26.04.1 LTS "Resolute Raccoon"
     if version in RELEASES:
         return RELEASES[version]

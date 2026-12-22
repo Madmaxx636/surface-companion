@@ -531,3 +531,24 @@ def test_only_programs_nvidia_smi_lists_block_the_detach(root, monkeypatch):
     assert [u["pid"] for u in book.dgpu_users()] == [2000]                 # the keyboard just has the node open
     monkeypatch.setattr(_sysfs, "run", lambda argv, **k: sp.CompletedProcess(argv, 1, "", "no driver"))
     assert [u["pid"] for u in book.dgpu_users()] == [1718, 2000]           # nvidia-smi can't tell: stay careful
+
+
+def test_a_failed_gpu_recovery_is_remembered_and_a_good_one_is_not(root, monkeypatch):
+    from surface_companion import records
+    from surface_companion.hw import book
+    monkeypatch.setattr(book, "state", lambda: {"dtx": True, "base_attached": True})
+    monkeypatch.setattr(book, "_evidence", lambda: ["lspci: no NVIDIA device on the PCI bus"])
+    gpu_world(root, present=False)
+    (root / "sys/bus/pci").mkdir(parents=True, exist_ok=True)
+    (root / "sys/bus/pci/rescan").write_text("")
+    r = book.rescan_dgpu(sleep=lambda s: None)
+    assert r["result"] == "missing"
+    rec = records.load(book.GPU_RECORD)
+    assert rec["result"] == "missing" and "no NVIDIA device" in rec["message"]
+    records.save(book.GPU_RECORD, {"result": "kept"})
+    gpu_world(root)                                              # back on the bus, with a driver
+    d = root / "sys/bus/pci/devices/0000:02:00.0"
+    (root / "sys/bus/pci/drivers/nvidia").mkdir(parents=True)
+    (d / "driver").symlink_to(root / "sys/bus/pci/drivers/nvidia")
+    assert book.rescan_dgpu(sleep=lambda s: None)["result"] == "present"
+    assert records.load(book.GPU_RECORD) == {"result": "kept"}     # a healthy GPU does not overwrite the evidence

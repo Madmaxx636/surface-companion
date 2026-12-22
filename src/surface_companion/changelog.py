@@ -12,6 +12,8 @@ import time
 import urllib.request
 from pathlib import Path
 
+from . import records
+
 REPO = "linux-surface/linux-surface"
 RELEASES = f"https://api.github.com/repos/{REPO}/releases?per_page=100"
 COMMITS = f"https://api.github.com/repos/{REPO}/commits?per_page=100"
@@ -94,7 +96,9 @@ def kernel_history(opener=urllib.request.urlopen, now=time.time, cache: Path | N
         saved = json.loads(cache.read_text())
     except (OSError, ValueError):
         pass
-    if saved and now() - saved.get("fetched", 0) < CACHE_HOURS * 3600:
+    if not (isinstance(saved, dict) and isinstance(saved.get("releases"), list) and records.number(saved.get("fetched"))):
+        saved = None
+    if saved and now() - saved["fetched"] < CACHE_HOURS * 3600:
         return {**saved, "stale": False}
     try:
         releases = _get(RELEASES, opener)

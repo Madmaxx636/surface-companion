@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Service
+Icon=surface-companion
+Exec=surface-companion
+Categories=Qt;KDE;X-KDE-settings-hardware;
+X-KDE-ServiceTypes=SystemSettingsExternalApp
+X-KDE-System-Settings-Parent-Category=system-administration
+X-KDE-Keywords=surface,touch,pen,sleep,battery,brightness,keyboard,detach,fixes
+Name=Surface
+Comment=Surface touch, pen, sleep, battery and fixes

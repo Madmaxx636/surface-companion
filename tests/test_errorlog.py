@@ -25,6 +25,14 @@ def test_scrub_removes_home_folders_user_and_computer_names(monkeypatch):
     assert "/home/USER/x.py" in out and "HOST" in out
 
 
+def test_scrub_catches_names_joined_to_other_words_but_not_everyday_words(monkeypatch):
+    monkeypatch.setenv("USER", "janedoe")
+    monkeypatch.setattr(socket, "gethostname", lambda: "surface")
+    out = errorlog.scrub("pytest-of-janedoe run-media-janedoe-USB.mount surface-dtx-daemon on surface")
+    assert "janedoe" not in out and "run-media-USER-USB.mount" in out
+    assert "surface-dtx-daemon" in out and out.endswith("on HOST")
+
+
 def test_record_writes_a_json_line_with_the_traceback_and_scrubs_it(monkeypatch):
     monkeypatch.setenv("USER", "janedoe")
     try:

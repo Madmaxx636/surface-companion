@@ -538,10 +538,10 @@ def prepare_signing_key(ctx: Ctx, log: Log) -> None:
         sysfs.p(KEY_HASH).unlink(missing_ok=True)
 
 
+APPLY_AGAIN = " After that restart finishes, apply this fix again."    # setup does this itself, and leaves it out
 NEEDS_RESTART = ("One restart is needed first, because Secure Boot only trusts a module signed with a key you "
                  "approve at start-up. The key is ready. Restart; a blue screen (“Perform MOK management”) appears: "
-                 f"choose Enroll MOK, then Continue, then Yes, and type the password {KEY_PASSWORD}. After that "
-                 "restart finishes, apply this fix again.")
+                 f"choose Enroll MOK, then Continue, then Yes, and type the password {KEY_PASSWORD}.") + APPLY_AGAIN
 
 
 def _mod_apply(ctx: Ctx, log: Log) -> None:

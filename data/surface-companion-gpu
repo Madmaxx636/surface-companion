@@ -1,6 +1,13 @@
 #!/bin/sh
 # Run a program on the NVIDIA GPU if it is there and working, and normally if not (for example with a Surface Book's
 # screen detached from its base).
+case "${1:-}" in
+    ""|-h|--help)
+        echo "Usage: surface-companion-gpu COMMAND [ARGUMENT]..."
+        echo "Runs COMMAND on the NVIDIA GPU if it is working, and normally if not."
+        [ -n "${1:-}" ] && exit 0
+        exit 2 ;;
+esac
 if ls /proc/driver/nvidia/gpus/* >/dev/null 2>&1; then
     export __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia __VK_LAYER_NV_optimus=NVIDIA_only
 fi

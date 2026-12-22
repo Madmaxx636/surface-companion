@@ -18,6 +18,8 @@ import traceback
 from pathlib import Path
 from typing import Callable
 
+from . import records
+
 MAX_BYTES = 1_000_000
 KEEP = 400                         # entries the viewer reads back
 _lock = threading.Lock()
@@ -48,14 +50,30 @@ def _names() -> list[str]:
     return sorted((n for n in names if len(n) > 2 and n not in ("root", "home", "user", "lost+found")), key=len, reverse=True)
 
 
+# Names that are also everyday words in these logs. Someone whose user or computer is called one of them keeps the
+# stricter rule, or "surface-dtx-daemon" would come out as "HOST-dtx-daemon".
+_PLAIN_WORDS = {"surface", "linux", "ubuntu", "kubuntu", "fedora", "debian", "arch", "laptop", "book", "admin", "test"}
+
+
+# Names that are also directories every log is full of: "dev" must not turn /dev/video0 into /USER/video0.
+_PATH_WORDS = {"bin", "boot", "cpu", "dev", "drm", "etc", "gpu", "lib", "log", "media", "mnt", "net", "opt", "pci", "proc",
+               "run", "sbin", "src", "srv", "sys", "tmp", "usb", "usr", "var"}
+
+
+def _name_pattern(name: str) -> str:
+    edge = r"[\w-]" if name.lower() in _PLAIN_WORDS else r"[\w/.]" if name.lower() in _PATH_WORDS else r"[A-Za-z0-9]"
+    return rf"(?<!{edge}){re.escape(name)}(?!{edge})"
+
+
 def scrub(text: str) -> str:
-    """Home folders, user names and the computer's name replaced with placeholders."""
+    """Home folders, user names and the computer's name replaced with placeholders, including inside joined-up text
+    such as "run-media-NAME-USB.mount" or "pytest-of-NAME"."""
     text = re.sub(r"/home/[^/\s:'\"]+", "/home/USER", text)
     for n in _names():
-        text = re.sub(rf"(?<![\w-]){re.escape(n)}(?![\w-])", "USER", text)
+        text = re.sub(_name_pattern(n), "USER", text)
     host = socket.gethostname()
     if host and len(host) > 2 and host != "localhost":
-        text = re.sub(rf"(?<![\w-]){re.escape(host)}(?![\w-])", "HOST", text)
+        text = re.sub(_name_pattern(host), "HOST", text)
     return text
 
 
@@ -119,8 +137,8 @@ def entries(file: Path | None = None, limit: int = KEEP) -> list[dict]:
     for ln in lines:
         try:
             e = json.loads(ln)
-            if isinstance(e, dict) and "t" in e:
-                out.append(e)
+            if isinstance(e, dict) and records.stamp(e.get("t")):
+                out.append({**e, **{k: str(e[k] or "") for k in ("level", "source", "message", "trace") if k in e}})
         except ValueError:
             continue
     return out

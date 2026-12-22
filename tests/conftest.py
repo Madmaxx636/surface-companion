@@ -29,6 +29,20 @@ def _block_password_prompts():
 
 _block_password_prompts()
 
+
+def _keep_the_real_home_out_of_it():
+    """Set for the whole run, not just per test: a background thread that outlives its test must still write its
+    errors, settings and state to a temporary folder, never into the person's own bug log or app settings."""
+    import os
+    import tempfile
+    base = Path(tempfile.mkdtemp(prefix="sc-test-home-"))
+    for var in ("SC_LOG_DIR", "SC_STATE_DIR", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
+        os.environ[var] = str(base / var.lower())
+    os.environ["SC_ACCENT"] = ""                # the app's own blue, not whatever this desktop has picked
+
+
+_keep_the_real_home_out_of_it()
+
 from surface_companion import sysfs  # noqa: E402
 
 
@@ -55,6 +69,7 @@ def _autofix_paths(tmp_path_factory, monkeypatch):
     monkeypatch.setattr(auto, "LOCK_PATH", d / "run/fixes.lock")
     monkeypatch.setenv("XDG_STATE_HOME", str(d / "home-state"))
     monkeypatch.setenv("SC_LOG_DIR", str(d / "log"))
+    monkeypatch.setenv("SC_STATE_DIR", str(d / "state"))       # records and update state: never the real /var/lib
     def no_wait(*a, **k):
         return True
     no_wait.real = auto.wait_for_package_manager             # tests of the real wait use this

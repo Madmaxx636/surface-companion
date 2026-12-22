@@ -15,12 +15,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from . import actionlog, automation, device, fixes, powermodes, profiles, stress, sysfs, systemtest
-from .fixes import auto as autofix, virtualcam
-from .fixes.base import Ctx, run_fix
+from . import actionlog, automation, device, diag, fixes, powermodes, profiles, stress, sysfs, systemtest
+from .fixes import auto as autofix, baseset, virtualcam
+from .fixes.base import Ctx, WaitingForUser, is_managed, run_fix
 from . import __version__, errorlog, kernels, passwordless, updates
 from .hw import throttle
-from .hw import battery, book, camera, clocks, cores, display, gpu, pen, perf, sensors, sleep, thermal
+from .hw import battery, book, camera, clocks, cores, display, gpu, pen, perf, sensors, sleep, sleeptest, thermal
+from .hw import touchpad
 from .pkg import community, distro as dist, media, nvidia, planner
 
 POLKIT_READ = ""                                   # no authorisation needed
@@ -40,6 +41,8 @@ class Settings:
         try:
             self.data = json.loads(self.path.read_text())
         except (OSError, ValueError):
+            self.data = {}
+        if not isinstance(self.data, dict):            # a damaged file must not stop the service from starting
             self.data = {}
 
     def set(self, key, value) -> None:
@@ -64,7 +67,8 @@ class Settings:
         o = {k: k in self.data for k in ("profile", "mem_sleep", "charge_limit", "dgpu_always_on")}
         o["lid_wake"] = "orig_lid_wake" in self.data
         o["auto_profile"] = "auto_profile" in self.data
-        o["kbd_timeout"] = self.data.get("kbd_timeout")
+        secs = self.data.get("kbd_timeout")
+        o["kbd_timeout"] = secs if isinstance(secs, int) else None
         return o
 
     def tick_all(self) -> None:
@@ -305,6 +309,15 @@ class Action:
     job: bool = False       # long-running: runs in the background, streams output
 
 
+APP_PACKAGE = "surface-companion"
+
+
+def stop_click_test(a: dict) -> dict:
+    """Stop reading the touchpad and remember the counts for the report."""
+    touchpad.WATCH.stop()
+    return touchpad.save_result(a.get("result") or {})
+
+
 def build(settings: Settings) -> dict[str, Action]:
     auto = settings.auto = automation.AutoProfile(settings)
     kbd = settings.kbd = automation.KbdTimeout(settings)
@@ -326,14 +339,28 @@ def build(settings: Settings) -> dict[str, Action]:
 
     _persist_profile = persist("profile", lambda a: perf.set_profile(a["profile"]))
 
+    def drop_charger_rule():
+        """The app now picks the profile, so the older "profile follows the charger" rule must not switch it too."""
+        if not is_managed(baseset.PROFILE_RULE):
+            return
+        try:
+            baseset.profiles_revert(_ctx(), lambda line: None)
+        except Exception as e:  # noqa: BLE001 - the rule file is gone first, and udev notices that by itself
+            errorlog.record("power modes: old charger rule", exc=e, level="warning")
+        autofix.record_manual_revert(autofix.system_state_path(), "power-profiles")    # never put back unasked
+
     def set_profile(a):
         _persist_profile(a)          # a fixed choice, or "system", both end automatic switching
         auto.disable()
         settings.clear("power_modes")
+        if a.get("profile") != "system":
+            drop_charger_rule()
 
     def set_auto_profile(a):
         settings.clear("power_modes")                        # a hand-made pair of profiles replaces a power mode
         auto.configure(a["battery"], a["ac"])
+        if (a["battery"], a["ac"]) != ("system", "system"):
+            drop_charger_rule()
 
     def set_power_modes(a):
         """Windows-style modes, one for each power source: see powermodes.py."""
@@ -356,15 +383,19 @@ def build(settings: Settings) -> dict[str, Action]:
                     except Exception as e:  # noqa: BLE001 - the profile and energy bias still apply
                         errors.append(str(e))
         auto.configure(powermodes.profile_for(modes["battery"], ids), powermodes.profile_for(modes["ac"], ids))
+        drop_charger_rule()
         if errors:
             raise RuntimeError("The power mode is set, but the CPU limits could not follow: " + "; ".join(errors))
 
     def default_power_modes():
         """After first-run setup: the modes Windows starts with (Balanced on both), unless you already chose something."""
-        if any(k in settings.data for k in ("power_modes", "profile", "auto_profile")) or not perf.state()["available"]:
+        if any(k in settings.data for k in baseset.APP_PROFILE_KEYS) or not perf.state()["available"]:
             return
+        # "Performance when plugged in, balanced on battery" may just have been applied as a fix: the same thing, as
+        # power modes you can see and change
+        follows = is_managed(baseset.PROFILE_RULE)
         try:
-            set_power_modes(dict(powermodes.DEFAULT))
+            set_power_modes({"ac": "performance", "battery": "balanced"} if follows else dict(powermodes.DEFAULT))
         except Exception as e:  # noqa: BLE001
             errorlog.record("power modes: default", exc=e, level="warning")
 
@@ -445,8 +476,11 @@ def build(settings: Settings) -> dict[str, Action]:
         ctx = _ctx()
         ctx.options = dict(opts)                 # the fix itself checks these against what it detected
         try:
-            with autofix.lock():
+            with autofix.lock(waiting=lambda: log("Waiting for the background fixes to finish…")):
                 changed = run_fix(f, ctx, log)
+        except WaitingForUser as e:
+            autofix.record_waiting(autofix.system_state_path(), f.id, f.title, str(e))
+            raise
         except Exception as e:
             autofix.record_failure(autofix.system_state_path(), f.id, f.title, str(e) or e.__class__.__name__)
             raise
@@ -555,10 +589,26 @@ def build(settings: Settings) -> dict[str, Action]:
         for n in a["pkgs"]:
             if not re.fullmatch(r"[a-z0-9][a-z0-9+._-]*", str(n)):
                 raise ValueError(f"Invalid package name: {n!r}")
-        plan = planner.plan_update(get_distro(), a["pkgs"])
-        if not planner.run_plan(plan, log, dry_run=bool(a.get("dry_run"))):
-            raise RuntimeError("Update did not complete")
-        return "Restart to finish." if plan.reboot else "Complete."
+        d = get_distro()
+        dry = bool(a.get("dry_run"))
+        # Updating the app restarts this service, which would kill a package manager started from it half way through.
+        # So the app's own package is installed from a unit of its own, after everything else.
+        own = APP_PACKAGE in a["pkgs"] and d.family in ("debian", "fedora") and not d.immutable
+        pkgs = [p for p in a["pkgs"] if not (own and p == APP_PACKAGE)]
+        result = "Complete."
+        if pkgs or not own:
+            plan = planner.plan_update(d, pkgs)
+            if not planner.run_plan(plan, log, dry_run=dry):
+                raise RuntimeError("Update did not complete")
+            result = "Restart to finish." if plan.reboot else "Complete."
+        if own:
+            argv = planner.plan_update(d, [APP_PACKAGE]).steps[0].argv
+            log("Surface Companion updates itself in the background.")
+            if not dry:
+                _run(["systemd-run", "--collect", "--unit=surface-companion-selfupdate",
+                      "--setenv=DEBIAN_FRONTEND=noninteractive", *argv], log)
+            result += " Surface Companion reopens by itself when its own update is done."
+        return result
 
     def _run(argv, log, cwd=None, check=True):
         log("$ " + " ".join(argv))
@@ -651,6 +701,9 @@ def build(settings: Settings) -> dict[str, Action]:
             "components": planner.component_status(get_device(), get_distro())}),
         "get_community": Action(POLKIT_READ, get_community),
         "get_nvidia": Action(POLKIT_READ, lambda a: {**nvidia.info(), "plan": nvidia.plan(get_device(), get_distro())}),
+        "get_diagnostics": Action(POLKIT_READ, lambda a: diag.collect(
+            get_device(), get_distro(), {k: v for k, v in (a.get("answers") or {}).items() if isinstance(v, bool)},
+            fixes_rows=fixes.evaluate(_ctx()))),
         "list_tests": Action(POLKIT_READ, lambda a: [{"id": i, "title": systemtest.TITLES[i]} for i in systemtest.check_ids()]),
         "run_test": Action(POLKIT_READ, lambda a: systemtest.run_check(a["id"], systemtest.Ctx(get_device(), get_distro()))),
         "get_kernel": Action(POLKIT_READ, lambda a: planner.kernel_status(get_device(), get_distro())),
@@ -671,6 +724,13 @@ def build(settings: Settings) -> dict[str, Action]:
         "set_dgpu_power": Action(POLKIT_CONTROL, set_dgpu),
         "restart_touch": Action(POLKIT_CONTROL, lambda a: pen.restart_service()),
         "sleep_now": Action(POLKIT_CONTROL, lambda a: sleep.suspend_now(a.get("kind", "suspend"))),
+        "sleep_test_start": Action(POLKIT_CONTROL, lambda a: sleeptest.start()),
+        "sleep_test_result": Action(POLKIT_READ, lambda a: sleeptest.result()),
+        # the touchpad click test. Reading is not asked about (or recorded) as it happens several times a second,
+        # and there is nothing to read unless somebody allowed to has started it.
+        "clicktest_start": Action(POLKIT_CONTROL, lambda a: touchpad.WATCH.start()),
+        "clicktest_read": Action(POLKIT_READ, lambda a: touchpad.WATCH.read(int(a.get("since", 0)))),
+        "clicktest_stop": Action(POLKIT_CONTROL, stop_click_test),
         "detach_clipboard": Action(POLKIT_DETACH, lambda a: book.detach(bool(a.get("force", False)))),
         "set_virtualcam": Action(POLKIT_CONTROL, lambda a: virtualcam.set_running(bool(a["on"]), planner.active_session_users())),
         "get_dgpu_users": Action(POLKIT_READ, lambda a: book.dgpu_users()),

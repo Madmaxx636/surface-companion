@@ -350,16 +350,14 @@ class OverviewPage(Page):
         banners = []
         if not d["is_surface"]:
             banners.append(("This does not look like a Surface device. Controls that need Surface "
-                            "hardware will be missing.", "warn"))
+                            "hardware will be missing.", "warn", ""))
         if not self.win.backend.has_daemon:
-            banners.append((
-                "The background service isn't running, so this window is read-only. Start it with "
-                "“sudo systemctl start surface-companion”, or run the installer again.", "warn"))
+            banners.append(("The background service isn't running, so this window is read-only.", "warn", "service"))
         kernel = self.win.component("kernel")
         if kernel and kernel.get("installed") and not d["surface_kernel"]:
             banners.append((
                 "The linux-surface kernel is installed but you're running a different kernel. Pick the surface "
-                "kernel in your boot menu (or set it as default) after a restart.", "warn"))
+                "kernel in your boot menu (or set it as default) after a restart.", "warn", ""))
         if banners != getattr(self, "_banner_sig", None):
             self._banner_sig = banners
             while self.banners.count():
@@ -367,9 +365,15 @@ class OverviewPage(Page):
                 if w:
                     w.setParent(None)
                     w.deleteLater()
-            for text, tone in banners:
-                self.banners.addWidget(Banner(text, tone))
+            for text, tone, action in banners:
+                extra = [button("Start it", "primary", on_click=self._start_service)] if action == "service" else None
+                self.banners.addWidget(Banner(text, tone, extra))
         self._render_attention()
+
+    def _start_service(self):
+        self.win.backend.restart_service(
+            ok=lambda _: self.win.refresh(),
+            err=lambda m: self.win.toast(f"Could not start the service: {m}. Installing the app again usually repairs it."))
 
     def _render_attention(self):
         items = []
@@ -1003,13 +1007,21 @@ class BookPage(Page):
 
 class PenPage(Page):
     key, title = "pen", "Touch & Pen"
-    subtitle = "Touchscreen and Surface Pen input."
+    subtitle = "Touchscreen, touchpad and Surface Pen input."
 
     def build(self):
         self.status = Card("Status")
         self.rows = QVBoxLayout()
         self.status.add_layout(self.rows)
         self.body.addWidget(self.status)
+        pad = Card("Touchpad", "A click you can hear that does nothing? The click test shows whether the touchpad sent "
+                               "it, and so where it was lost.")
+        r = QHBoxLayout()
+        self.click_test = button("Touchpad click test\u2026", on_click=self._click_test)
+        r.addWidget(self.click_test)
+        r.addStretch(1)
+        pad.add_layout(r)
+        self.body.addWidget(pad)
         self.help = Card("Fix problems")
         self.help.add(label("If touch or the pen stops responding, restarting the touch service usually brings it "
                             "back.", "muted"))
@@ -1028,6 +1040,10 @@ class PenPage(Page):
                             "<a href='https://github.com/qzed/linux-surface-pen-button-remap'>"
                             "linux-surface-pen-button-remap</a>.", "muted")).setOpenExternalLinks(True)
         self.body.addWidget(self.help)
+
+    def _click_test(self):
+        from .clicktest import ClickTestDialog
+        ClickTestDialog(self, self.b).exec()
 
     def on_show(self):
         self.b.call("get_slow_state", ok=self._got, err=self.win.toast)
@@ -1214,7 +1230,7 @@ class CameraPage(Page):
 
 # ------------------------------------------------------------------------------------------ fixes
 
-LEVEL = {"recommended": ("Recommended", "accent"), "optional": ("Optional", "muted"), "advisory": ("Info", "warn")}
+LEVEL = {"recommended": ("Recommended", "link"), "optional": ("Optional", "muted"), "advisory": ("Info", "warn")}
 
 
 class FixesPage(Page):
@@ -1246,9 +1262,11 @@ class FixesPage(Page):
         bar = QHBoxLayout()
         self.search = QLineEdit()
         self.search.setPlaceholderText("Search fixes")
+        self.search.setAccessibleName("Search fixes")
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(lambda _: self.render(self._fixes))
         self.view_filter = QComboBox()
+        self.view_filter.setAccessibleName("Which fixes to show")
         for key, name in self.FILTERS:
             self.view_filter.addItem(name, key)
         self.view_filter.activated.connect(lambda _: self.render(self._fixes))
@@ -1332,7 +1350,7 @@ class FixesPage(Page):
             return "attention"
         if f["status"] == "applied":
             return "applied"
-        if f["level"] == "advisory" or not f["applicable"]:
+        if f["level"] == "advisory" or not f["applicable"] or f["status"] == "not-needed":
             return "info"
         return "attention" if f["level"] == "recommended" else "optional"
 
@@ -1351,7 +1369,8 @@ class FixesPage(Page):
                 w.deleteLater()
         hidden = 0
         if not self.win.advanced:
-            shown = [f for f in fx if f["level"] == "recommended" or f["status"] == "applied" or f.get("failed")
+            shown = [f for f in fx if f["level"] == "recommended" and f["status"] != "not-needed"
+                     or f["status"] == "applied" or f.get("failed")
                      # the Home page sends people here for this one, so Simple view has to show it
                      or (f["id"] == "platform-profile-driver" and f["status"] == "available")]
             hidden = len(fx) - len(shown)
@@ -1403,10 +1422,13 @@ class FixesPage(Page):
         head = QHBoxLayout()
         head.addWidget(label(f["title"], "h2"), 1)
         applied = f["status"] == "applied"
+        unneeded = f["status"] == "not-needed"
         if f["status"] == "conflict":
             head.addWidget(Pill("Conflicts", "warn"))
         elif f.get("failed"):
             head.addWidget(Pill("Failed", "bad"))
+        elif unneeded:
+            head.addWidget(Pill("Not needed", "muted"))
         elif f["level"] != "advisory":
             if not applied:
                 head.addWidget(Pill("Not applied", "muted"))
@@ -1426,7 +1448,7 @@ class FixesPage(Page):
         if f["steps"] and not done:
             col.addWidget(label(f["steps"]))
         row = QHBoxLayout()
-        if f["applicable"] and not applied and f["status"] != "conflict":
+        if f["applicable"] and not applied and not unneeded and f["status"] != "conflict":
             if f.get("choices"):
                 combo = QComboBox()
                 for ch in f["choices"]:
@@ -1489,6 +1511,8 @@ class FixesPage(Page):
 # ------------------------------------------------------------------------------------------ system test
 
 STATUS_PILL = {"ok": ("Pass", "good"), "warn": ("Warning", "warn"), "fail": ("Fail", "bad"), "skip": ("Skipped", "muted")}
+PARITY_PILL = {"pass": ("Works", "good"), "warn": ("Warning", "warn"), "fail": ("Doesn't work", "bad"),
+               "untested": ("Not tried", "muted")}
 
 
 class TestPage(Page):
@@ -1507,7 +1531,8 @@ class TestPage(Page):
         self.run_btn = button("Run health check", "primary", self.run_all)
         self.copy_btn = button("Copy report", on_click=self.copy_report)
         self.save_btn = button("Save report…", on_click=self.save_report)
-        for b in (self.run_btn, self.copy_btn, self.save_btn):
+        self.full_btn = button("Full diagnostic report…", on_click=self.full_report)
+        for b in (self.run_btn, self.copy_btn, self.save_btn, self.full_btn):
             bar.addWidget(b)
         bar.addStretch(1)
         self.body.addLayout(bar)
@@ -1516,6 +1541,21 @@ class TestPage(Page):
         self.summary_text = label("Not run yet. The health check only reads your system; it changes nothing.", "muted")
         self.summary.add(self.summary_text)
         self.body.addWidget(self.summary)
+
+        self.parity_card = Card("Does it work like Windows?",
+                                "The health check plus a few questions only you can answer: sleep, touchpad, sound "
+                                "and more. Your answers are remembered and go into the diagnostic report.")
+        self.parity_text = label("", "muted")
+        self.parity_card.add(self.parity_text)
+        prow = QHBoxLayout()
+        self.guided_btn = button("Check it with me", "primary", self.guided_check)
+        prow.addWidget(self.guided_btn)
+        prow.addStretch(1)
+        self.parity_card.add_layout(prow)
+        self.parity_rows = QVBoxLayout()
+        self.parity_card.add_layout(self.parity_rows)
+        self.body.addWidget(self.parity_card)
+        self._guided_after = False
 
         self.checks_card = Card("Health check")
         self.rows = QVBoxLayout()
@@ -1557,6 +1597,8 @@ class TestPage(Page):
             return
         tests = [("keyboard", "Keyboard", "Press every key.", self._kb),
                  ("pointer", "Mouse, touchpad and touch", "Move, click, scroll, touch.", self._pointer),
+                 ("clicktest", "Touchpad click test", "For missed clicks: what the pad sent, next to what arrived.",
+                  self._clicktest),
                  ("speakers", "Speakers", "Play a tone on each side.", self._speakers),
                  ("ports", "Ports", "Plug something into each port and watch it appear.", self._ports),
                  ("camera", "Camera", "Take a test photo.", self._camera)]
@@ -1594,6 +1636,10 @@ class TestPage(Page):
         from .handson import PointerTest
         return PointerTest(self)
 
+    def _clicktest(self):
+        from .clicktest import ClickTestDialog
+        return ClickTestDialog(self, self.b)
+
     def _speakers(self):
         from .handson import SpeakerTest
         return SpeakerTest(self)
@@ -1628,6 +1674,56 @@ class TestPage(Page):
         if self.win.state:
             self._build_hands(self.win.state["device"]["family"])
             self._offer_nvidia(self.win.state)
+            self.render_parity()
+
+    # ---- Windows parity
+    def _device(self):
+        from .. import device as device_mod
+        d = (self.win.state or {}).get("device") or {}
+        return device_mod.Device(**{k: v for k, v in d.items() if k in device_mod.Device.__dataclass_fields__})
+
+    def render_parity(self):
+        from .. import parity
+        from . import guided
+        dev = self._device()
+        answers = guided.load_answers(dev.model)
+        while self.parity_rows.count():
+            w = self.parity_rows.takeAt(0).widget()
+            if w:
+                w.setParent(None)
+                w.deleteLater()
+        if not self.results and not answers:
+            self.parity_text.setText("Not checked yet.")
+            return
+        sc = parity.score(dev, self.results, answers)
+        c = sc["counts"]
+        self.parity_text.setText(f"{sc['percent']}% of what was tried works: {c['pass']} pass, {c['warn']} warnings, "
+                                 f"{c['fail']} fail, {c['untested']} not tried.")
+        area = None
+        for r in sc["rows"]:
+            if r["area"] != area:
+                area = r["area"]
+                self.parity_rows.addWidget(label(area, "muted"))
+            text, tone = PARITY_PILL[r["status"]]
+            self.parity_rows.addWidget(Row(r["title"], "" if r["status"] == "pass" else r["why"], Pill(text, tone)))
+
+    def guided_check(self):
+        if not self.results:                  # the questions make more sense next to what the checks found
+            self._guided_after = True
+            self.run_all()
+            return
+        self._open_guided()
+
+    def _open_guided(self):
+        from .. import parity
+        from . import guided
+        dev = self._device()
+        dlg = guided.GuidedCheck(self, parity.questions(dev, self.results), guided.load_answers(dev.model),
+                                 lambda item, value: guided.save_answer(dev.model, item, value),
+                                 tools=guided.default_tools(self, self.b, dev.family),
+                                 helpers=guided.default_helpers(self.b))
+        dlg.exec()
+        self.render_parity()
 
     # ---- health check
     def run_all(self):
@@ -1688,6 +1784,10 @@ class TestPage(Page):
                                   f"{c['skip']} skipped")
         self.summary_text.setObjectName("")
         self.summary_text.setStyleSheet("")
+        self.render_parity()
+        if self._guided_after:
+            self._guided_after = False
+            self._open_guided()
 
     # ---- stress
     def run_stress(self):
@@ -1749,6 +1849,26 @@ class TestPage(Page):
             return
         QApplication.clipboard().setText(self.report())
         self.win.toast("Report copied. Paste it into a bug report or message.")
+
+    def full_report(self):
+        """Every check, the Windows-parity score, every fix and the sleep log, as one file to send in."""
+        from PyQt6.QtWidgets import QFileDialog
+        from .. import diag, errorlog
+        from . import guided
+        dev = self._device()
+        name = diag.default_name(dev)
+
+        def got(text):
+            # the background service cannot see this window's own error log, so it is added here
+            mine = errorlog.render(errorlog.entries(limit=10)) or "(none)"
+            text = text + "\n" + diag.section("ERRORS SEEN BY THE WINDOW", mine)
+            path, _ = QFileDialog.getSaveFileName(self, "Save diagnostic report", str(Path.home() / name), "Text files (*.txt)")
+            if path:
+                Path(path).write_text(text)
+                self.win.toast(f"Saved to {path}")
+        self.win.toast("Running every check. This takes a few seconds.")
+        self.b.call("get_diagnostics", {"answers": guided.load_answers(dev.model)}, ok=got,
+                    err=lambda m: self.win.toast(f"The report failed: {m}"))
 
     def save_report(self):
         from PyQt6.QtWidgets import QFileDialog
@@ -2291,7 +2411,7 @@ class AboutPage(Page):
         self.newer = Banner("", "accent", [self.newer_btn])
         self.newer.hide()
         self.body.addWidget(self.newer)
-        self.mismatch = Banner("", "warn")
+        self.mismatch = Banner("", "warn", [button("Restart the service", "primary", on_click=self._restart_service)])
         self.mismatch.hide()
         self.body.addWidget(self.mismatch)
 
@@ -2369,6 +2489,11 @@ class AboutPage(Page):
         self.b.call("get_software", ok=self._got_software, err=lambda m: None)
         self.refresh_bug_status()
 
+    def _restart_service(self):
+        self.b.restart_service(ok=lambda _: self.on_show(),
+                               err=lambda m: self.win.toast(f"Could not restart the service: {m}. A restart of the "
+                                                            "computer does the same."))
+
     def _channel_picked(self, i: int):
         chan = self.channel_box.itemData(i)
         self.b.call("set_update_channel", {"channel": chan},
@@ -2410,8 +2535,7 @@ class AboutPage(Page):
         stale = svc != __version__
         self.mismatch.setVisible(stale)
         if stale:
-            self.mismatch.set_text(f"The window is version {__version__} but the background service is still {svc}. "
-                                   "Restart the computer, or run: sudo systemctl restart surface-companion")
+            self.mismatch.set_text(f"The window is version {__version__} but the background service is still {svc}.")
         fx = d.get("fixes", [])
         counts = {k: sum(1 for f in fx if f["status"] == k) for k in ("applied", "available", "conflict", "unknown")}
         self.fix_summary.setText(f"{len(fx)} fixes apply to this computer: {counts['applied']} in place, "

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <!-- one colour: the panel paints it to match (Plasma reads the stylesheet, GNOME recolours -symbolic icons) -->
+  <style id="current-color-scheme" type="text/css">.ColorScheme-Text { color:#232629; }</style>
+  <path class="ColorScheme-Text" style="fill:currentColor" d="M1.42 12.69A7 7 0 1 1 14.58 12.69L13.07 12.15A5.4 5.4 0 1 0 2.93 12.15Z"/>
+  <path class="ColorScheme-Text" style="fill:currentColor" d="M7.33 9.7L10.55 6.95L11.07 7.41L8.67 10.9Z"/>
+  <circle class="ColorScheme-Text" style="fill:currentColor" cx="8" cy="10.3" r="1.5"/>
+</svg>

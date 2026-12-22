@@ -359,7 +359,8 @@ def _fingerprint_ok(keyfile: str) -> bool:
 def _stream(argv: list[str], log: Log, env_extra: dict | None = None, cwd: str | None = None) -> int:
     env = dict(os.environ, DEBIAN_FRONTEND="noninteractive", LC_ALL="C", **(env_extra or {}))
     try:
-        proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, cwd=cwd)
+        proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
+                                env=env, cwd=cwd)
     except OSError as e:
         log(f"error: {e}")
         return 127
@@ -403,7 +404,7 @@ def run_step(step: Step, log: Log, dry_run: bool = False) -> bool:
                 log("key fingerprint verified")
                 if step.path.endswith(".gpg"):
                     r = subprocess.run(["gpg", "--dearmor", "--yes", "-o", step.path, asc],
-                                       capture_output=True, text=True)
+                                       capture_output=True, text=True, errors="replace")
                     os.chmod(step.path, 0o644)
                     return r.returncode == 0
                 shutil.copy(asc, step.path)

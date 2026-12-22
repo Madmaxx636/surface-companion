@@ -14,7 +14,7 @@ import json
 import os
 from pathlib import Path
 
-from .. import automation, sysfs
+from .. import automation, records, sysfs
 
 PRESETS = {"default": "Default", "balanced": "Balanced", "cool": "Cool", "quiet": "Quiet", "max": "Max performance",
            "custom": "Custom"}
@@ -38,9 +38,26 @@ def state_path() -> Path:
 def load() -> dict:
     s = {"ac": {"preset": "default"}, "battery": {"preset": "default"}, "factory": None, "boot": None, "changed": False}
     try:
-        s.update(json.loads(state_path().read_text()))
+        saved = json.loads(state_path().read_text())
     except (OSError, ValueError):
-        pass
+        return s
+    if not isinstance(saved, dict):
+        return s
+
+    def numbers(values) -> bool:
+        return all(v is None or records.number(v) for v in values)
+    for source in SOURCES:
+        setting = saved.get(source)
+        if isinstance(setting, dict) and setting.get("preset") in list(PRESETS) \
+                and numbers(setting[k] for k in ("temp", "pl1", "pl2", "window") if k in setting):
+            s[source] = setting
+    fac = saved.get("factory")
+    if isinstance(fac, dict) and {"offset", "files", "no_turbo"} <= set(fac) and isinstance(fac["files"], dict) \
+            and isinstance(fac.get("windows") or {}, dict) \
+            and numbers([fac["offset"], fac["no_turbo"], *fac["files"].values(), *(fac.get("windows") or {}).values()]):
+        s.update(factory=fac, boot=saved.get("boot"), changed=saved.get("changed") is True)
+    if records.number(saved.get("perf_cap"), 1, 100):
+        s["perf_cap"] = int(saved["perf_cap"])
     return s
 
 

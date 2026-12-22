@@ -1,4 +1,4 @@
-"""First-run setup: scan the device, show what was found, offer to set things up, then a guided tour."""
+"""First-run setup: check the device, choose, set up, carry on after a restart, then test. And the guided tour."""
 from __future__ import annotations
 
 import json
@@ -7,9 +7,14 @@ from PyQt6.QtCore import QPoint, QTimer, Qt
 from PyQt6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QProgressBar, QScrollArea,
                              QStackedWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
-from . import prefs, theme
-from .dialogs import ask_step, confirm, notify
-from .widgets import Card, Pill, Row, button, label
+from .. import errorlog, parity, records, sysfs, systemtest
+from ..device import Device
+from ..fixes.base import WAITING_PREFIX
+from ..fixes.pl4 import APPLY_AGAIN
+from . import guided, prefs, theme
+from .backend import NOT_RUNNING
+from .dialogs import confirm, notify
+from .widgets import Card, Collapsible, LogView, Pill, Row, button, label
 
 SCAN_STEPS = [
     ("state", "Identifying your Surface", "get_state"),
@@ -61,14 +66,14 @@ def summarize(data: dict) -> dict:
         verdict = (f"linux-surface {kn['installed']} is installed, but you're running {kn['running']}. Restart and "
                    "choose the surface kernel in the boot menu.")
     elif kn.get("installed") and kn.get("available") and kn["installed"] != kn["available"]:
-        verdict = f"Update available: {kn['installed']} → {kn['available']}."
+        verdict = f"Update available: {kn['installed']} → {kn['available']} (linux-surface kernel)."
     elif kn.get("installed"):
         verdict = "You have the newest kernel from the repository."
     elif kn.get("available"):
-        verdict = f"Not installed. Version {kn['available']} is available from the repository."
+        verdict = f"The linux-surface kernel is not installed. Version {kn['available']} is available."
     elif not kn.get("repo") and kn.get("latest_release"):
-        verdict = (f"Not installed, and this system can't see the repository yet. The newest release is "
-                   f"{kn['latest_release']}.")
+        verdict = (f"The linux-surface kernel is not installed, and this system can't see the repository yet. The "
+                   f"newest release is {kn['latest_release']}.")
     else:
         verdict = "No linux-surface kernel found for this system."
     feats = []
@@ -94,7 +99,7 @@ def summarize(data: dict) -> dict:
 
 
 # What every supported Surface gets; a component a model or distribution can't use is skipped by the planner.
-# Both CPU-limit fixes make the machine hotter, so the wizard always asks before each one, even though they are ticked.
+# Both CPU-limit fixes make the machine hotter: they are ticked, and the wizard asks once before including them.
 OPT_IN_SETUP = ("pl4-current-limit", "pl4-current-limit-module")
 # Optional fixes that a Surface Book (and the other models they apply to) is hard to live with out of: the CPU stuck at
 # 1.6 GHz, the graphics chip stopping sleep or detach, a performance-mode driver that won't load. Ticked by default;
@@ -127,19 +132,21 @@ def setup_items(summary: dict) -> list[dict]:
         ids = [i for i in BASE_COMPONENTS if comps.get(i, {}).get("installable") and not comps[i].get("installed")
                and not (kernel_there and i in ("kernel", "secureboot"))]
         if ids:
-            items.append({"id": "install", "title": "Install the Surface kernel, touch support and tools",
+            items.append({"id": "install", "title": "Install the Surface kernel, touch support and tools" if "kernel" in ids
+                          else "Install missing Surface packages",
                           "why": ", ".join(comps[i].get("title", i) for i in ids) + ".",
-                          "action": "install", "args": {"ids": ids, "accept_unsupported": False}})
+                          "action": "install", "args": {"ids": ids, "accept_unsupported": False},
+                          "reboot": any(comps[i].get("reboot") for i in ids)})
     gpu = (s.get("book") or {}).get("dgpu")
     if can and gpu and gpu.get("driver") != "nvidia":
         items.append({"id": "nvidia", "title": "Install the NVIDIA driver",
                       "why": "For the separate graphics chip. You see the exact packages before anything is installed.",
                       "action": "nvidia", "args": {}})
-    if can and s["updates"]:
-        items.append({"id": "update", "title": f"Update {len(s['updates'])} Surface package"
-                      + ("s" if len(s["updates"]) != 1 else ""),
-                      "why": ", ".join(u["name"] for u in s["updates"][:4]) + ("…" if len(s["updates"]) > 4 else ""),
-                      "action": "apply_updates", "args": {"pkgs": [u["name"] for u in s["updates"]]}})
+    updates = [u for u in s["updates"] if u["name"] != "surface-companion"]     # the app updates itself, not mid-setup
+    if can and updates:
+        items.append({"id": "update", "title": f"Update {len(updates)} Surface package" + ("s" if len(updates) != 1 else ""),
+                      "why": ", ".join(u["name"] for u in updates[:4]) + ("…" if len(updates) > 4 else ""),
+                      "action": "apply_updates", "args": {"pkgs": [u["name"] for u in updates]}})
     for f in s["recommended_fixes"]:
         if f["scope"] == "system" and f["applicable"]:
             items.append({"id": "fix-" + f["id"], "title": f["title"], "why": f["summary"], "group": f.get("category"),
@@ -228,18 +235,103 @@ class Pick:
         self.node.setCheckState(0, Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
 
 
+# ------------------------------------------------------------------ what setup remembers between runs
+
+RESUME_PREF = "setup_resume"        # steps left to finish or check after a restart
+LATER_PREF = "firstrun_later"       # the window was closed without finishing: ask again after the next start-up
+MAX_ASKS = 3
+STEP_ORDER = {"setup_repo": 0, "install": 1, "apply_updates": 2, "apply_fix": 3, "nvidia": 4}
+BLOCKING = ("setup_repo", "install")                     # if these fail, the software steps after them are pointless
+BUSY = "Another change is already in progress"
+MOK_NOTE = ("A blue screen (“Perform MOK management”) may appear: choose Enroll MOK, then Continue, then Yes, and type "
+            "the password surface. It lets Secure Boot accept the Surface kernel.")
+STEP_LOOK = {"queued": ("Waiting", "muted"), "running": ("Working…", "link"), "done": ("Done", "good"),
+             "failed": ("Failed", "bad"), "skipped": ("Skipped", "muted"), "needs_you": ("Needs a restart", "warn"),
+             "terminal": ("In a terminal", "warn")}
+
+
+def boot_id() -> str:
+    return records.boot_id()
+
+
+def load_resume() -> dict | None:
+    try:
+        data = json.loads(prefs.get(RESUME_PREF, "") or "null")
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("steps"), list):
+        return None
+    tries = data.get("tries")
+    steps = [{**s, "args": s.get("args") or {}, "msg": str(s.get("msg") or "")} for s in data["steps"]
+             if isinstance(s, dict) and all(isinstance(s.get(k), str) for k in ("id", "title", "action", "status"))
+             and isinstance(s.get("args") or {}, dict)]
+    return {"boot": str(data.get("boot", "")), "tries": tries if isinstance(tries, int) and tries >= 0 else 0,
+            "steps": steps}
+
+
+def save_resume(data: dict | None) -> None:
+    prefs.put(RESUME_PREF, json.dumps(data) if data else "")
+
+
+def _later() -> dict:
+    try:
+        data = json.loads(prefs.get(LATER_PREF, "") or "{}")
+    except (ValueError, TypeError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    n = data.get("n")
+    return {"boot": data.get("boot"), "n": n if isinstance(n, int) else 0}
+
+
+def snoozed() -> bool:
+    """Closed without finishing during this start-up, or often enough that asking again would be nagging."""
+    d = _later()
+    return d.get("boot") == boot_id() or d.get("n", 0) >= MAX_ASKS
+
+
+def restart_needed(results: list[tuple[dict, str, str]]) -> bool:
+    for it, status, _msg in results:
+        if status == "needs_you":
+            return True
+        if status == "done" and (it.get("reboot") or it["action"] == "apply_updates"):
+            return True
+        if it["action"] == "nvidia" and status in ("done", "terminal"):
+            return True
+    return False
+
+
+def _keep(it: dict) -> dict:
+    """The part of a setup item worth remembering across a restart."""
+    return {k: it[k] for k in ("id", "title", "action", "args", "reboot") if k in it}
+
+
 class WelcomeWizard(QDialog):
-    def __init__(self, win):
+    """First start: check the computer, choose, set up, then restart or prove that it works."""
+    WELCOME, SCAN, PLAN, INSTALL, FINISH = range(5)
+
+    def __init__(self, win, resume: dict | None = None):
         super().__init__(win)
         self.win, self.b = win, win.backend
         self.data: dict = {}
         self.summary: dict = {}
         self.items: list[dict] = []
-        self.checks: list[tuple[QCheckBox, dict]] = []
+        self.checks: list[tuple[Pick, dict]] = []
+        self.nodes: dict[str, QTreeWidgetItem] = {}
+        self.answers: dict[str, str] = {}
         self.want_tour = False
+        self.running = False
+        self.closed = False
+        self.restarting = False
+        self.resume = resume
+        self._notes: list[str] = []
         self.questions: list[dict] = []
-        self.setWindowTitle("Welcome to Surface Companion")
-        self.setMinimumSize(740, 600)
+        self.results: list[tuple[dict, str, str]] = []
+        self.checked: dict[str, dict] = {}
+        self.setWindowTitle("Set up your Surface")
+        self.setMinimumSize(640, 480)                         # a Surface Go at 200% is about 960 × 600
+        room = self.screen().availableGeometry()
+        self.resize(min(780, room.width() - 32), min(660, room.height() - 64))
         self.setModal(True)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(28, 24, 28, 20)
@@ -250,20 +342,24 @@ class WelcomeWizard(QDialog):
         outer.addWidget(self.stack, 1)
         self.nav = QHBoxLayout()
         self.skip_btn = button("Skip setup", "link", self._skip)
-        self.back_btn = button("Back", on_click=lambda: self._back())
+        self.later_btn = button("I'll restart later", on_click=self._finish)
         self.next_btn = button("Next", "primary", self._next)
         self.nav.addWidget(self.skip_btn)
         self.nav.addStretch(1)
-        self.nav.addWidget(self.back_btn)
+        self.nav.addWidget(self.later_btn)
         self.nav.addWidget(self.next_btn)
+        for quiet in (self.skip_btn, self.later_btn):         # Enter means "carry on", never "skip"
+            quiet.setAutoDefault(False)
         outer.addLayout(self.nav)
         self._build_welcome()
         self._build_scan()
-        self._build_results()
-        self._build_questions()
-        self._build_setup()
-        self._build_done()
-        self._go(0)
+        self._build_plan()
+        self._build_install()
+        self._build_finish()
+        if resume:
+            self._continue_setup()
+        else:
+            self._go(self.WELCOME)
 
     # ---------------------------------------------------------------- pages
     def _page(self, title, sub=""):
@@ -277,8 +373,7 @@ class WelcomeWizard(QDialog):
         self.stack.addWidget(w)
         return lay
 
-    def _scroll_page(self, title, sub=""):
-        lay = self._page(title, sub)
+    def _scroll(self, lay):
         sc = QScrollArea()
         sc.setWidgetResizable(True)
         sc.setFrameShape(QFrame.Shape.NoFrame)
@@ -291,21 +386,21 @@ class WelcomeWizard(QDialog):
         return body
 
     def _build_welcome(self):
-        lay = self._page("Welcome", "Surface Companion controls and fixes your Surface on Linux. It works the same on "
-                                    "any desktop.")
-        c = Card("Let's get you set up")
-        for t in ("Scan your device and see exactly what you have",
-                  "See which linux-surface kernel is available for it",
-                  "Find the fixes that apply to your model",
-                  "Ask a few questions (wake from the keyboard or lid, hibernation, swap) and tick what you want",
-                  "Take a short tour of the app"):
+        lay = self._page("Set up your Surface", "Surface Companion checks your computer, sets up what your model needs, "
+                                                "and then tests that it works.")
+        c = Card("What happens")
+        for t in ("It checks your model, system and what is already installed",
+                  "You see what it wants to set up and answer a few questions",
+                  "It sets everything up, asking for your password when it has to",
+                  "If a restart is needed, it carries on by itself afterwards",
+                  "It tests your Surface and shows what works"):
             c.add(label("•  " + t))
-        c.add(label("Nothing is changed during the scan. You choose what to set up afterwards.", "muted"))
+        c.add(label("Nothing is changed until you press “Set up”.", "muted"))
         lay.addWidget(c)
         lay.addStretch(1)
 
     def _build_scan(self):
-        lay = self._page("Scanning your Surface", "This takes a few seconds. Checking for updates needs the network.")
+        lay = self._page("Checking your Surface", "This takes a few seconds. Checking for updates needs the network.")
         c = Card()
         self.scan_rows: dict[str, ScanRow] = {}
         for key, text, _ in SCAN_STEPS:
@@ -319,93 +414,87 @@ class WelcomeWizard(QDialog):
         lay.addWidget(c)
         lay.addStretch(1)
 
-    def _build_results(self):
-        self.results_body = self._scroll_page("Here's what we found")
-
-    def _build_questions(self):
-        self.questions_body = self._scroll_page("A few questions", "Your answers choose what is ticked on the next page. "
-                                                "Nothing is changed yet, and you can tick or untick anything after.")
-        self.answers: dict[str, str] = {}
-        self.answer_boxes: dict[str, QComboBox] = {}
-
-    def _build_setup(self):
-        lay = self._page("Customize", "Tick what you want. Click a line to read what it does. The Surface software "
-                                      "comes first; the rest is comfort and tuning for your model.")
+    def _build_plan(self):
+        lay = self._page("Choose what to set up", "What your model needs is already ticked. Click a line to read what "
+                                                  "it does.")
+        body = self._scroll(lay)
+        self.plan_head = QVBoxLayout()
+        body.addLayout(self.plan_head)
         row = QHBoxLayout()
         self.tree = QTreeWidget()
         self.tree.setHeaderHidden(True)
         self.tree.setIndentation(18)
-        self.tree.setMinimumWidth(300)
+        self.tree.setMinimumSize(300, 300)
         self.tree.itemChanged.connect(self._on_tree_changed)
         self.tree.currentItemChanged.connect(lambda cur, _prev: self._show_detail(cur))
         row.addWidget(self.tree, 3)
         side = Card()
         self.detail_title = label("", "h2")
-        self.detail_title.setWordWrap(True)
         self.detail_text = label("", "muted")
-        self.detail_text.setWordWrap(True)
         self.detail_flags = label("")
-        self.detail_flags.setWordWrap(True)
         side.add(self.detail_title)
         side.add(self.detail_text)
         side.add(self.detail_flags)
         side.lay.addStretch(1)
         row.addWidget(side, 2)
-        lay.addLayout(row, 1)
+        body.addLayout(row, 1)
         self.setup_note = label("", "muted")
-        self.setup_note.setWordWrap(True)
-        lay.addWidget(self.setup_note)
-        lay.addWidget(button("Preview without changing anything", "link", self._preview), 0, Qt.AlignmentFlag.AlignLeft)
-        self.checks: list[tuple[Pick, dict]] = []
+        body.addWidget(self.setup_note)
+        body.addWidget(button("Preview without changing anything", "link", self._preview), 0, Qt.AlignmentFlag.AlignLeft)
+        self.questions_body = QVBoxLayout()                  # below the list: the answers move the ticks above
+        body.addLayout(self.questions_body)
+        self.answer_boxes: dict[str, QComboBox] = {}
 
-    def _build_done(self):
-        lay = self._page("You're all set")
-        self.done_text = label("")
-        lay.addWidget(self.done_text)
-        c = Card("Take a quick tour?")
-        c.add(label("A one-minute walk through each part of the app, including the Simple and Advanced views.", "muted"))
-        self.tour_btn = button("Start the tour", "primary", self._finish_with_tour)
-        c.add(self.tour_btn)
-        lay.addWidget(c)
-        lay.addStretch(1)
+    def _build_install(self):
+        lay = self._page("Setting up", "This can take a few minutes. Keep the computer plugged in if you can.")
+        self.steps_body = self._scroll(lay)
+        self.now_text = label("", "muted")
+        lay.addWidget(self.now_text)
+        details = Collapsible("Details", "everything the installer prints")
+        self.log = LogView()
+        details.body_lay.addWidget(self.log)
+        lay.addWidget(details)
+
+    def _build_finish(self):
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 8, 0, 8)
+        self.finish_title = label("", "h1")
+        lay.addWidget(self.finish_title)
+        self.finish_body = self._scroll(lay)
+        self.stack.addWidget(w)
 
     # ---------------------------------------------------------------- flow
     def _go(self, i: int):
         i = max(0, min(self.stack.count() - 1, i))
         self.stack.setCurrentIndex(i)
-        names = ["Welcome", "Scan", "Results", "Questions", "Customize", "Done"]
-        self.dots.setText("   ›   ".join(f"<b>{n}</b>" if k == i else n for k, n in enumerate(names)))
+        names = ["Welcome", "Check", "Choose", "Set up", "Finish"]
         self.dots.setTextFormat(Qt.TextFormat.RichText)
-        self.back_btn.setVisible(i in (2, 3, 4, 5))
-        self.skip_btn.setVisible(i < 5)
-        self.next_btn.setEnabled(True)
-        self.next_btn.setText({0: "Scan my Surface", 1: "Scanning…", 2: "Next", 3: "Next", 4: "Set up selected",
-                               5: "Finish"}[i])
-        if i == 1:
-            self.next_btn.setEnabled(False)
-            self.back_btn.setVisible(False)
+        self.dots.setText("   ›   ".join(f"<b>{n}</b>" if k == i else n for k, n in enumerate(names)))
+        self.skip_btn.setVisible(i in (self.WELCOME, self.SCAN, self.PLAN))
+        self.later_btn.setVisible(False)
+        self.next_btn.setVisible(True)
+        self.next_btn.setEnabled(i not in (self.SCAN, self.INSTALL))
+        self.next_btn.setText({0: "Check my Surface", 1: "Checking…", 2: "Continue", 3: "Setting up…", 4: "Finish"}[i])
+        self.next_btn.setAutoDefault(True)
+        self.next_btn.setDefault(True)
+        self.next_btn.setFocus()
+        if i == self.SCAN:
             self._start_scan()
-        if i == 4:
+        if i == self.PLAN:
             self._refresh_setup_button()
 
     def _next(self):
         i = self.stack.currentIndex()
-        if i == 2 and not self.questions:
-            self._go(4)
-        elif i == 3:
-            self._read_answers()
-            self._fill_setup()
-            self._go(4)
-        elif i == 4:
+        if i == self.WELCOME:
+            self._go(self.SCAN)
+        elif i == self.PLAN:
             self._run_selected()
-        elif i == 5:
-            self._finish()
-        else:
-            self._go(i + 1)
-
-    def _back(self):
-        i = self.stack.currentIndex()
-        self._go(2 if (i == 4 and not self.questions) else i - 1)
+        elif i == self.FINISH:
+            if self.restarting:
+                self._restart()
+            else:
+                self._finish()
 
     def _skip(self):
         if confirm(self, "Skip setup?", "You can run setup again any time from “Setup and tour…” at the bottom left.",
@@ -414,6 +503,7 @@ class WelcomeWizard(QDialog):
 
     def _finish(self):
         prefs.put("firstrun_done", True)
+        prefs.put(LATER_PREF, "")
         self.accept()
 
     def _finish_with_tour(self):
@@ -421,7 +511,15 @@ class WelcomeWizard(QDialog):
         self._finish()
 
     def reject(self):
-        prefs.put("firstrun_done", True)       # closing the window counts as seen; it can be reopened from the menu
+        if self.running and not confirm(self, "Setup is still working",
+                                        "The current step carries on in the background, but the steps after it "
+                                        "won't run.", "", "Close anyway", danger=True):
+            return
+        if not prefs.get("firstrun_done", False) and not self.resume and not self.restarting:
+            prefs.put(LATER_PREF, json.dumps({"boot": boot_id(), "n": _later().get("n", 0) + 1}))
+        self.running = False
+        self.closed = True
+        self._queue = []
         super().reject()
 
     # ---------------------------------------------------------------- scan
@@ -442,7 +540,9 @@ class WelcomeWizard(QDialog):
         row.running()
 
         def finish(ok, payload=None, note=""):
-            if ok and payload is not None:
+            if self.closed:
+                return
+            if payload is not None:                       # a failed update check still says why
                 self.data[key] = payload
             row.done(ok, note)
             self.bar.setValue(i + 1)
@@ -456,11 +556,15 @@ class WelcomeWizard(QDialog):
 
             def job_done(ok, msg):
                 if ok:
-                    res = json.loads(msg)
-                    n = len(res["updates"])
-                    finish(True, res, f"{n} available" if n else "up to date")
-                else:
-                    finish(False, {"updates": [], "warnings": [msg]}, "couldn't check")
+                    try:
+                        res = json.loads(msg)
+                        n = len(res["updates"])
+                    except (ValueError, KeyError, TypeError):
+                        ok, msg = False, "The update check gave an answer that couldn't be read."
+                    else:
+                        finish(True, res, f"{n} available" if n else "up to date")
+                        return
+                finish(False, {"updates": [], "warnings": [msg]}, "couldn't check")
             self.b.call(action, ok=lambda r: self.b.track(r["job"], lambda l: None, job_done) if isinstance(r, dict) and "job" in r
                         else finish(False, None, "needs the background service"),
                         err=lambda m: finish(False, None, "needs the background service"))
@@ -469,117 +573,124 @@ class WelcomeWizard(QDialog):
 
     @staticmethod
     def _note(key, r):
-        if key == "state":
-            return r["device"]["model"]
-        if key == "kernel":
-            return r.get("available") or r.get("latest_release") or ""
-        if key == "fixes":
-            n = len([f for f in r if f["level"] == "recommended" and f["status"] == "available"])
-            return f"{n} recommended" if n else "none needed"
+        try:
+            if key == "state":
+                return r["device"]["model"]
+            if key == "kernel":
+                return r.get("available") or r.get("latest_release") or ""
+            if key == "fixes":
+                n = len([f for f in r if f["level"] == "recommended" and f["status"] == "available"])
+                return f"{n} recommended" if n else "none needed"
+        except (KeyError, TypeError, AttributeError):
+            pass                                          # the note is decoration; the scan must go on
         return ""
 
     def _scan_done(self):
-        self.summary = summarize(self.data)
-        self._fill_results()
-        self.items = setup_items(self.summary)
-        self._fill_questions()
-        self._fill_setup()
-        self.next_btn.setEnabled(True)
-        QTimer.singleShot(350, lambda: self._go(2))
+        if self.closed:
+            return
+        try:
+            self._fill_plan()
+        except Exception as e:  # noqa: BLE001 - never leave first start on "Checking…"
+            errorlog.record("window: first start", exc=e)
+            self.data = {}                                # offer nothing, but still let it go on and test
+            self._fill_plan()
+            self.plan_head.addWidget(label("Part of the check could not be read, so nothing is offered to set up. It "
+                                           "was saved to the bug log.", "muted"))
+        QTimer.singleShot(350, lambda: self.closed or self._go(self.PLAN))
 
-    # ---------------------------------------------------------------- results
+    def _fill_plan(self):
+        self.summary = summarize(self.data)
+        self.items = setup_items(self.summary)
+        self._fill_plan_head()
+        self._fill_questions()
+        self._read_answers()
+        self._fill_setup()
+
+    # ---------------------------------------------------------------- plan
     def _clear(self, lay):
         while lay.count():
             w = lay.takeAt(0).widget()
             if w:
+                w.setParent(None)
                 w.deleteLater()
 
-    def _fill_results(self):
+    def _fill_plan_head(self):
         s = self.summary
-        lay = self.results_body
-        self._clear(lay)
+        self._clear(self.plan_head)
         d, sysd = s["dev"], s["system"]
-        c = Card("Your device")
+        c = Card()
         c.add(label(d.get("model") or "Unknown device", "h2"))
-        bits = [s["distro"].get("name", ""), f"kernel {d.get('kernel', '')}",
-                {"intel": "Intel CPU", "amd": "AMD CPU"}.get(d.get("cpu_vendor"), "")]
+        sb = sysd.get("secure_boot", "unknown")
+        bits = [s["distro"].get("name", ""), f"kernel {d.get('kernel', '')}", f"Secure Boot {sb}"]
         if s.get("memory_mb"):
             bits.append(f"{s['memory_mb'] / 1024:.0f} GB memory")
         c.add(label(" · ".join(b for b in bits if b), "muted"))
-        sb = sysd.get("secure_boot", "unknown")
-        c.add(Row("Secure Boot", "", Pill(sb.title(), "good" if sb == "enabled" else "muted")))
+        c.add(label(s["verdict"]))
         if not d.get("is_surface"):
             c.add(label("This doesn't look like a Surface device, so some features will be missing.", "muted"))
-        lay.addWidget(c)
-
-        k = Card("Surface kernel")
-        kn = s["kernel"]
-        k.add(Row("Running now", kn.get("running", ""), Pill("linux-surface" if kn.get("running_is_surface") else "Standard kernel",
-                                                             "good" if kn.get("running_is_surface") else "muted")))
-        k.add(Row("Installed", "", Pill(kn.get("installed") or "None", "good" if kn.get("installed") else "muted")))
-        k.add(Row("Available from the repository", "", Pill(kn.get("available") or ("Repository not set up" if not kn.get("repo") else "Unknown"),
-                                                            "accent" if kn.get("available") else "muted")))
-        if kn.get("latest_release"):
-            k.add(Row("Newest linux-surface release", "", Pill(kn["latest_release"], "accent")))
-        k.add(label(s["verdict"]))
         if s["assessment"]["level"] != "supported":
-            k.add(label("<b>Note:</b> " + " ".join(s["assessment"]["reasons"][:1]), "muted"))
-        lay.addWidget(k)
+            c.add(label("<b>Note:</b> " + " ".join(s["assessment"]["reasons"][:1]), "muted"))
+        for warning in s["warnings"][:2]:                       # e.g. the repository could not be reached
+            c.add(label(warning, "muted"))
+        self.plan_head.addWidget(c)
 
-        f = Card("What your Surface can do here")
-        for name, ok in s["features"]:
-            f.add(Row(name, "", Pill("Found" if ok else "Not found", "good" if ok else "muted")))
-        lay.addWidget(f)
-
-        x = Card("Fixes")
-        rec, opt = s["recommended_fixes"], s["optional_fixes"]
-        if rec:
-            x.add(label(f"{len(rec)} recommended for your model:"))
-            for fx in rec:
-                x.add(label("•  " + fx["title"]))
-        else:
-            x.add(label("No recommended fixes for your model.", "muted"))
-        if opt:
-            x.add(label(f"{len(opt)} more optional fix{'es' if len(opt) != 1 else ''} are in the Advanced view.", "muted"))
-        lay.addWidget(x)
-        lay.addStretch(1)
-
-    # ---------------------------------------------------------------- questions
     def _fill_questions(self):
         self._clear(self.questions_body)
         self.answer_boxes = {}
         self.questions = questions_for(self.items)
         if not self.questions:
             return
+        c = Card("A few questions", "Your answers change what is ticked in the list above.")
+        self.questions_body.addWidget(c)
         for q in self.questions:
-            c = Card()
             top = QHBoxLayout()
             top.addWidget(label(q["text"]), 1)
             box = QComboBox()
             box.addItems(ANSWERS)
             box.setCurrentText(q["default"])
+            box.setToolTip(q["help"])
+            box.currentTextChanged.connect(lambda _t, qid=q["id"]: self._question_changed(qid))
             top.addWidget(box)
             c.add_layout(top)
             c.add(label(q["help"], "muted"))
-            self.questions_body.addWidget(c)
             self.answer_boxes[q["id"]] = box
-        self.questions_body.addStretch(1)
 
     def _read_answers(self):
         self.answers = {qid: box.currentText() for qid, box in self.answer_boxes.items()}
 
-    # ---------------------------------------------------------------- customize
+    def _question_changed(self, qid: str):
+        """Change only the ticks this question is about; whatever else was ticked by hand stays."""
+        self._read_answers()
+        if not self.nodes:
+            return
+        q = next(x for x in QUESTIONS if x["id"] == qid)
+        said = self.answers.get(qid, "No preference")
+        usual = ticks(self.items, {})
+        newly = None
+        self.tree.blockSignals(True)
+        for side, wanted in (("yes", said == "Yes"), ("no", said == "No")):
+            for f in q[side]:
+                node = self.nodes.get("fix-" + f)
+                if node is None:
+                    continue
+                on = usual["fix-" + f] if said == "No preference" else wanted
+                node.setCheckState(0, Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
+                newly = newly or ("fix-" + f if on else None)
+        self.tree.blockSignals(False)
+        self._resolve_conflicts(newly)
+        self._refresh_setup_button()
+
     def _fill_setup(self):
         self.items = setup_items(self.summary)
         self.tree.blockSignals(True)
         self.tree.clear()
         self.checks = []
-        self.nodes: dict[str, QTreeWidgetItem] = {}
+        self.nodes = {}
         if not self.items:
             note = ("This system isn't one linux-surface officially supports, so installs aren't offered here. You can "
                     "still use the Software page, which shows a full warning first."
                     if self.summary["assessment"]["level"] != "supported"
-                    else "Everything looks good. You can change anything later from the app.")
+                    else "Everything looks set up already. Press Continue to test that it works.")
             self.detail_title.setText("Nothing needs setting up")
             self.detail_text.setText(note)
             self.detail_flags.setText("")
@@ -665,7 +776,7 @@ class WelcomeWizard(QDialog):
         self.detail_title.setText(it["title"])
         self.detail_text.setText(it["why"] + ((" " + it["note"]) if it.get("note") else ""))
         flags = []
-        if it.get("reboot") or it["id"] in ("install", "update"):
+        if it.get("reboot") or it["id"] == "update":
             flags.append("Needs a restart to take effect.")
         if it.get("heat"):
             flags.append("Makes the computer hotter and louder when it works hard.")
@@ -689,53 +800,297 @@ class WelcomeWizard(QDialog):
                     err=lambda m: notify(self, "Preview", m))
 
     def _refresh_setup_button(self, *_):
-        if self.stack.currentIndex() != 4:
+        if self.stack.currentIndex() != self.PLAN:
             return
         n = sum(1 for cb, _ in self.checks if cb.isChecked())
-        restart = any(cb.isChecked() and (it.get("reboot") or it["id"] in ("install", "update")) for cb, it in self.checks)
-        self.next_btn.setText(f"Set up {n} selected" if self.checks and n else "Continue")
+        restart = any(cb.isChecked() and (it.get("reboot") or it["id"] == "update") for cb, it in self.checks)
+        self.next_btn.setText(f"Set up {n} item{'s' if n != 1 else ''}" if n else "Continue")
         if not self.setup_note.text().startswith("“"):
             self.setup_note.setText(f"{n} selected." + (" A restart is needed afterwards." if restart else "")
-                                    + " You're asked before each step, and everything done is written to a log.")
+                                    + " Everything done is written to a log.")
 
+    # ---------------------------------------------------------------- set up
     def _run_selected(self):
         todo = [it for cb, it in self.checks if cb.isChecked()]
+        hot = [it for it in todo if it.get("heat")]
+        if hot and not confirm(self, "These make your Surface run hotter",
+                               "They make it faster under load, and hotter and louder. Include them?",
+                               "\n".join("• " + it["title"] for it in hot), "Include them"):
+            todo = [it for it in todo if not it.get("heat")]
+        save_resume(None)                                     # a new run replaces whatever an earlier one left
         if not todo:
-            self._go(5)
-            self._fill_done([])
+            self._verify()
             return
-        results, everything = [], False
-        for it in todo:
-            if not everything or it.get("optional") or it.get("heat"):     # "Apply all" never covers an opt-in or hot step
-                answer = ask_step(self, it["title"], it["why"])
-                if answer == "stop":
-                    break
-                if answer == "skip":
-                    continue
-                everything = everything or (answer == "all" and not it.get("optional") and not it.get("heat"))
-            if it["action"] == "nvidia":
-                self.win.install_nvidia()          # has its own confirmation, and a terminal when it must ask things
-                continue
-            self.win.run_job(it["title"], it["action"], it["args"], lambda ok, m, it=it: results.append((it, ok, m)))
-            if results and not results[-1][1] and it["action"] != "apply_fix":   # a failed install may be needed by the next step
-                break
-        if any(ok for _, ok, _ in results):          # setup has happened: the daily background fixes may start
-            self.b.call("finish_setup", ok=lambda _: None, err=lambda m: None)
-        self._fill_done(results)
-        self._go(5)
+        self._start_install(todo)
 
-    def _fill_done(self, results):
-        if not results:
-            self.done_text.setText("Nothing was changed. You can set things up any time from the app.")
+    def _start_install(self, todo: list[dict]):
+        self._queue = sorted(todo, key=lambda it: STEP_ORDER.get(it["action"], 3))
+        self.results = []
+        self._blocked = False
+        self._no_service = False
+        self._notes = []
+        self.running = True
+        self._clear(self.steps_body)
+        self.step_rows: dict[str, Row] = {}
+        for it in self._queue:
+            row = Row(it["title"], "", Pill(*STEP_LOOK["queued"]))
+            self.step_rows[it["id"]] = row
+            self.steps_body.addWidget(row)
+        self.steps_body.addStretch(1)
+        self._go(self.INSTALL)
+        self._run_next()
+
+    def _set_step(self, it: dict, status: str, msg: str = ""):
+        row = self.step_rows.get(it["id"])
+        if row:
+            row.control.set(*STEP_LOOK[status])
+            row.set_desc(msg if status in ("failed", "skipped", "needs_you", "terminal") else "")
+
+    def _run_next(self):
+        if self.closed:
             return
-        ok = [r for r in results if r[1]]
-        bad = [r for r in results if not r[1]]
-        lines = [f"✓ {r[0]['title']}" for r in ok] + [f"✗ {r[0]['title']}: {r[2]}" for r in bad]
-        extra = ""
-        if any(r[0]["id"] in ("install", "update") for r in ok):
-            extra = ("\n\nRestart your Surface to start the new kernel, and choose it in the boot menu if it isn't "
-                     "picked automatically.")
-        self.done_text.setText("\n".join(lines) + extra)
+        if not self._queue:
+            self._install_done()
+            return
+        it = self._queue.pop(0)
+        if self._no_service:
+            self._step_end(it, "skipped", "The background service isn't running.")
+            return
+        if self._blocked and it["action"] in ("install", "apply_updates", "nvidia"):
+            self._step_end(it, "skipped", "An earlier step failed.")
+            return
+        self._set_step(it, "running")
+        self.now_text.setText("Now: " + it["title"])
+        if it["action"] == "nvidia":                          # has its own review, and a terminal when it must ask
+            self.win.install_nvidia(lambda status, msg: self._step_end(it, status, msg))
+        elif it["action"] == "install":
+            self.b.call("plan_install", {"ids": it["args"]["ids"]}, ok=lambda plan: self._planned(it, plan),
+                        err=lambda m: self._run_job(it))
+        else:
+            self._run_job(it)
+
+    def _planned(self, it: dict, plan: dict):
+        plan = plan if isinstance(plan, dict) else {}
+        if plan.get("blockers"):
+            self._step_end(it, "failed", "\n".join(plan["blockers"]))
+            return
+        self._notes += plan.get("notes") or []
+        self._run_job(it)
+
+    def _run_job(self, it: dict, attempt: int = 0):
+        def done(ok, msg):
+            if ok:
+                self._step_end(it, "done", msg)
+            elif msg.startswith(WAITING_PREFIX):
+                self._step_end(it, "needs_you", msg[len(WAITING_PREFIX):].replace(APPLY_AGAIN, ""))
+            elif msg == BUSY and attempt < 60 and not self.closed:     # the background fixes are still running
+                self.now_text.setText("Waiting for another change to finish…")
+                QTimer.singleShot(2000, lambda: self.closed or self._run_job(it, attempt + 1))
+            else:
+                self._step_end(it, "failed", msg)
+
+        def started(res):
+            if isinstance(res, dict) and res.get("job"):
+                self.b.track(res["job"], self._line, done)
+            else:
+                done(True, "")
+        self.b.call(it["action"], it["args"], ok=started, err=lambda m: done(False, m))
+
+    def _line(self, line: str):
+        self.log.add(line)
+        text = line.strip()
+        if text:
+            self.now_text.setText("Now: " + (text if len(text) < 100 else text[:97] + "…"))
+
+    def _step_end(self, it: dict, status: str, msg: str):
+        self.results.append((it, status, msg))
+        self._set_step(it, status, msg)
+        if status == "failed":
+            errorlog.record(f"setup: {it['title']}", msg, level="warning")
+            if it["action"] in BLOCKING:
+                self._blocked = True
+            if msg.startswith(NOT_RUNNING):                 # nothing after this can work either
+                self._no_service = True
+        QTimer.singleShot(0, self._run_next)
+
+    def _install_done(self):
+        self.running = False
+        self.now_text.setText("")
+        if any(status == "done" for _, status, _ in self.results):   # setup happened: the daily fixes may start
+            self.b.call("finish_setup", ok=lambda _: None, err=lambda m: None)
+        earlier = [(s, s.get("status", "done"), s.get("msg", "")) for s in (self.resume or {}).get("steps", [])
+                   if s.get("status") != "needs_you"]
+        if restart_needed(self.results):
+            self._ask_restart(earlier + self.results)
+        else:
+            self.results = earlier + self.results
+            self._verify()
+
+    # ---------------------------------------------------------------- restart
+    def _ask_restart(self, results):
+        save_resume({"boot": boot_id(), "tries": (self.resume or {}).get("tries", 0),
+                     "steps": [{**_keep(it), "status": status, "msg": msg[:600]} for it, status, msg in results]})
+        self.restarting = True
+        self.results = results
+        self._go(self.FINISH)
+        self.finish_title.setText("Restart to finish")
+        body = self.finish_body
+        self._clear(body)
+        done = Card("So far")
+        for it, status, msg in results:
+            done.add(Row(it["title"], msg if status in ("failed", "terminal") else "", Pill(*STEP_LOOK[status])))
+        body.addWidget(done)
+        notes = self._start_up_notes(results)
+        if notes:
+            n = Card("At the next start-up")
+            for text in notes:
+                n.add(label(text))
+            body.addWidget(n)
+        body.addWidget(label("Save your work, then restart. Surface Companion opens again by itself, finishes what is "
+                             "left and tests your Surface.", "muted"))
+        body.addStretch(1)
+        self.next_btn.setText("Restart now")
+        self.later_btn.setVisible(True)
+        self.next_btn.setDefault(False)                       # a restart takes a deliberate click
+        self.next_btn.setAutoDefault(False)
+        self.setFocus()
+
+    def _start_up_notes(self, results) -> list[str]:
+        """What the person has to do, or watch for, while the computer starts."""
+        notes = list(dict.fromkeys(m for _, status, m in results if status == "needs_you" and m))
+        enabled = (self.summary.get("system") or {}).get("secure_boot") == "enabled"
+        if enabled and any(it["action"] == "install" and "secureboot" in it.get("args", {}).get("ids", [])
+                           and status == "done" for it, status, _ in results):
+            notes.append(MOK_NOTE)
+        notes += [n for n in dict.fromkeys(self._notes) if "bootloader" in n.lower()]
+        if any(status == "terminal" for _, status, _ in results):
+            notes.insert(0, "Wait until the terminal says it has finished before you restart.")
+        return notes
+
+    def _restart(self):
+        if confirm(self, "Restart now?", "Save your work first. Surface Companion carries on after the restart.", "",
+                   "Restart"):
+            r = sysfs.run(["systemctl", "reboot"], timeout=30)
+            if r.returncode:
+                notify(self, "Couldn't restart", "Please restart from your system menu. Setup carries on afterwards.")
+
+    def _continue_setup(self):
+        """After the restart: run what was waiting, then test everything."""
+        steps = self.resume.get("steps", [])
+        save_resume({**self.resume, "tries": self.resume.get("tries", 0) + 1,
+                     "boot": boot_id()})                  # a crash here must not loop: once per start-up
+        self.resume = load_resume() or self.resume
+        pending = [s for s in steps if s.get("status") == "needs_you"]
+        if pending:
+            self._start_install([_keep(s) for s in pending])
+        else:
+            self.results = [(s, s.get("status", "done"), s.get("msg", "")) for s in steps]
+            self._verify()
+
+    # ---------------------------------------------------------------- proof
+    def _verify(self):
+        save_resume(None)
+        prefs.put("firstrun_done", True)            # setup is over; closing during the checks must not start it again
+        self.restarting = False
+        self._go(self.FINISH)
+        self.next_btn.setEnabled(False)
+        self.finish_title.setText("Checking that everything works")
+        self._clear(self.finish_body)
+        self.verify_bar = QProgressBar()
+        self.verify_bar.setRange(0, len(systemtest.check_ids()))
+        self.verify_bar.setTextVisible(False)
+        self.finish_body.addWidget(self.verify_bar)
+        self.finish_body.addStretch(1)
+        self.checked = {}
+        self.b.call("get_state", ok=self._checks_from, err=lambda m: self._checks_from(None))
+
+    def _checks_from(self, state: dict | None):
+        self.device = (state or {}).get("device") or self.summary.get("dev") or {}
+        self._next_check(systemtest.check_ids(), 0)
+
+    def _next_check(self, ids: list[str], i: int):
+        if self.closed:
+            return
+        if i >= len(ids):
+            self._show_proof()
+            return
+
+        def got(res):
+            if self.closed:
+                return
+            if isinstance(res, dict) and res.get("id") and res.get("status"):
+                self.checked[res["id"]] = {**res, "detail": res.get("detail") or ""}
+            self.verify_bar.setValue(i + 1)
+            self._next_check(ids, i + 1)
+        self.b.call("run_test", {"id": ids[i]}, ok=got, err=lambda m: self._next_check(ids, i + 1))
+
+    def _dev(self) -> Device:
+        return Device(**{k: v for k, v in (self.device or {}).items() if k in Device.__dataclass_fields__})
+
+    def _show_proof(self):
+        try:
+            self._fill_proof()
+        except Exception as e:  # noqa: BLE001 - the last page must always have its Finish button
+            errorlog.record("window: first start", exc=e)
+            self.finish_title.setText("Setup finished, but the results couldn't be shown")
+        self.next_btn.setText("Finish")
+        self.next_btn.setEnabled(True)
+
+    def _fill_proof(self):
+        dev = self._dev()
+        answers = guided.load_answers(dev.model)
+        sc = parity.score(dev, self.checked, answers)
+        rows = sc["rows"]
+        bad = [r for r in rows if r["status"] in ("fail", "warn")]
+        good = [r for r in rows if r["status"] == "pass"]
+        unknown = [r for r in rows if r["status"] == "untested"]
+        failed_steps = [(it, msg) for it, status, msg in self.results if status == "failed"]
+        n = len(bad) + len(failed_steps)
+        if not self.checked:
+            self.finish_title.setText("Setup finished, but nothing could be tested")
+        else:
+            self.finish_title.setText("Everything that was checked works" if not n
+                                      else f"{n} thing{'s' if n != 1 else ''} need{'s' if n == 1 else ''} attention")
+        body = self.finish_body
+        self._clear(body)
+        if failed_steps:
+            c = Card("Setup steps that failed")
+            for it, msg in failed_steps:
+                c.add(Row(it["title"], msg, Pill("Failed", "bad")))
+            body.addWidget(c)
+        if bad:
+            c = Card("Needs attention")
+            for r in bad:
+                c.add(Row(r["title"], r["why"], Pill("Doesn't work" if r["status"] == "fail" else "Warning",
+                                                     "bad" if r["status"] == "fail" else "warn")))
+            body.addWidget(c)
+        if good:
+            c = Card("Working")
+            for r in good:
+                c.add(Row(r["title"], "", Pill("Works", "good")))
+            body.addWidget(c)
+        asks = [r for r in unknown if r["ask"]]
+        if asks:
+            c = Card("Only you can check these")
+            c.add(label(", ".join(r["title"] for r in asks[:6]) + ("…" if len(asks) > 6 else ""), "muted"))
+            self.guided_btn = button("Check them with me", "primary", self._guided)
+            c.add(self.guided_btn)
+            body.addWidget(c)
+        t = Card("Take a quick tour?")
+        t.add(label("A one-minute walk through each part of the app.", "muted"))
+        self.tour_btn = button("Start the tour", on_click=self._finish_with_tour)
+        t.add(self.tour_btn)
+        body.addWidget(t)
+        body.addStretch(1)
+
+    def _guided(self):
+        dev = self._dev()
+        dlg = guided.GuidedCheck(self, parity.questions(dev, self.checked), guided.load_answers(dev.model),
+                                 lambda item, value: guided.save_answer(dev.model, item, value),
+                                 tools=guided.default_tools(self, self.b, dev.family),
+                                 helpers=guided.default_helpers(self.b))
+        dlg.exec()
+        self._show_proof()
 
 
 # ------------------------------------------------------------------------------------------ guided tour

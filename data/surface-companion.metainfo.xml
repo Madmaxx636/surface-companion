@@ -9,11 +9,13 @@
     <name>Surface Companion contributors</name>
   </developer>
   <description>
-    <p>One place to set up a Surface running Linux and to control its hardware.</p>
+    <p>One place to set up a Surface running Linux and to control its hardware: the linux-surface kernel, touch and
+      pen, sleep, battery, cameras and the Surface Book's detachable screen.</p>
     <ul>
       <li>Installs the linux-surface kernel, touch and pen support for your model</li>
       <li>Applies the known fixes for your model, each of which can be undone</li>
       <li>Performance, sleep, battery, cameras and Surface Book detaching</li>
+      <li>Checks your Surface and writes a report you can share when something doesn't work</li>
     </ul>
     <p>Unofficial: not made or endorsed by Microsoft.</p>
   </description>
@@ -21,9 +23,35 @@
   <icon type="stock">surface-companion</icon>
   <categories>
     <category>Settings</category>
-    <category>System</category>
+    <category>HardwareSettings</category>
   </categories>
   <url type="homepage">https://github.com/Madmaxx636/surface-companion</url>
   <url type="bugtracker">https://github.com/Madmaxx636/surface-companion/issues</url>
+  <url type="help">https://github.com/Madmaxx636/surface-companion#readme</url>
+  <url type="vcs-browser">https://github.com/Madmaxx636/surface-companion</url>
+  <branding>
+    <color type="primary" scheme_preference="light">#d7ebfb</color>
+    <color type="primary" scheme_preference="dark">#0f6cbd</color>
+  </branding>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Temperatures, performance and battery at a glance</caption>
+      <image>https://raw.githubusercontent.com/Madmaxx636/surface-companion/main/docs/screenshots/home-advanced.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The fixes for your model, each with an undo</caption>
+      <image>https://raw.githubusercontent.com/Madmaxx636/surface-companion/main/docs/screenshots/fixes-list.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Software and updates, with kernel rollback</caption>
+      <image>https://raw.githubusercontent.com/Madmaxx636/surface-companion/main/docs/screenshots/software.png</image>
+    </screenshot>
+  </screenshots>
+  <!-- so software centres can offer it on a Surface -->
+  <provides>
+    <binary>surface-companion</binary>
+    <binary>surface-companion-ctl</binary>
+    <modalias>dmi:*svnMicrosoftCorporation:pnSurface*</modalias>
+  </provides>
   <content_rating type="oars-1.1"/>
 </component>

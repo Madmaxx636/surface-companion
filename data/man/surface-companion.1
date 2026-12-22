@@ -1,0 +1,49 @@
+.TH SURFACE\-COMPANION 1 "December 2026" "Surface Companion" "User Commands"
+.SH NAME
+surface\-companion \- control and fix Microsoft Surface hardware on Linux
+.SH SYNOPSIS
+.B surface\-companion
+.RB [ \-\-hidden ]
+.RB [ \-\-page
+.IR PAGE ]
+.RB [ \-\-detach ]
+.SH DESCRIPTION
+Opens the Surface Companion window: brightness, keyboard backlight, performance, sleep, battery, touch and pen,
+cameras, the Surface Book detach latch, fixes for the model and the linux\-surface software.
+Changes are made by a background service,
+.BR surface\-companiond (8),
+which asks for authorisation where needed.
+.PP
+If the window is already running, it is brought forward instead of starting a second copy.
+.SH OPTIONS
+.TP
+.BI \-\-page " PAGE"
+Open a page:
+.BR overview ", " performance ", " tuning ", " sleep ", " display ", " pen ", " camera ", "
+.BR book ", " software ", " fixes ", " test " or " about .
+.TP
+.B \-\-hidden
+Start in the system tray without showing the window, as the autostart entry does.
+.TP
+.B \-\-detach
+Open the Surface Book page and start detaching the screen.
+.TP
+.BR \-\-help ", " \-\-version
+Show the options, or the version, and exit.
+.TP
+.B \-\-session\-bus
+Talk to a service on the session bus instead of the system bus (for development).
+.SH FILES
+.TP
+.I ~/.config/SurfaceCompanion/
+Preferences.
+.TP
+.I ~/.local/state/surface\-companion/errors.log
+Errors the app has seen, with names and addresses removed.
+.SH SEE ALSO
+.BR surface\-companion\-ctl (1),
+.BR surface\-companiond (8)
+.SH BUGS
+Report them at
+.UR https://github.com/Madmaxx636/surface\-companion/issues
+.UE .

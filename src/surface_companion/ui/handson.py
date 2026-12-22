@@ -355,9 +355,9 @@ class CameraTest(HandsOnDialog):
         def work():
             if os.path.exists(out):
                 os.unlink(out)
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+            r = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=20)
             if r.returncode or not os.path.exists(out):
-                raise RuntimeError((r.stderr or "no picture was produced").strip().splitlines()[-1][:160])
+                raise RuntimeError(((r.stderr or "").strip() or "no picture was produced").splitlines()[-1][:160])
             return out
 
         def ok(path):
@@ -422,6 +422,7 @@ class DetachTest(HandsOnDialog):
             d = handson.detach_state()
             if d["dtx"]:
                 lines.append(f"Screen mode: {d['mode']}   Latch: {d['latch']}   Base attached: {d['base_attached']}")
+                lines.append(handson.gpu_line())
                 if d["mode"] and d["mode"] not in self.modes_seen:
                     if self.modes_seen:
                         self.log.appendPlainText(f"screen mode changed to {d['mode']}")
@@ -433,6 +434,8 @@ class DetachTest(HandsOnDialog):
         both = {"keyboard detached", "keyboard attached"} <= self.seen
         self.set_can_pass(both or changed)
         self.note = ("saw: " + ", ".join(sorted(self.seen | ({"screen mode change"} if changed else set())))) or "no change seen"
+        if self.book:
+            self.note += "; " + handson.gpu_line()
 
     def done(self, r):
         self.timer.stop()

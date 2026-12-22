@@ -194,6 +194,14 @@ def capture_cmd(node: str, out: str) -> list[str] | None:
 
 # ------------------------------------------------------------------ Surface Book detach (read-only)
 
+def gpu_line() -> str:
+    """Whether the NVIDIA graphics is there and driven, for watching it come back after the screen is re-attached."""
+    g = book.dgpu()
+    if not g:
+        return "NVIDIA graphics: not found (it can take half a minute after attaching)"
+    return f"NVIDIA graphics: found, driver {g['driver']}" if g.get("driver") else "NVIDIA graphics: found, but no driver yet"
+
+
 def detach_state() -> dict:
     s = book.state()
     return {"dtx": s.get("dtx", False), "mode": s.get("mode"), "latch": s.get("latch"),

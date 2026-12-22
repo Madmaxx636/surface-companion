@@ -189,7 +189,9 @@ def zram_apply(c: Ctx, log: Log) -> None:
         return
     ram = ram_bytes()
     t = tier(ram)
-    pkg = ZRAM_PACKAGE[c.distro.family]
+    pkg = ZRAM_PACKAGE.get(c.distro.family)
+    if not pkg:
+        raise RuntimeError("This app can't set up zram on this distribution")
     if not any(sysfs.p(d + "/zram-generator").exists() for d in GENERATOR_DIRS):
         argv = {"debian": ["apt-get", "install", "-y", pkg], "fedora": ["dnf", "install", "-y", pkg],
                 "arch": ["pacman", "-S", "--needed", "--noconfirm", pkg]}[c.distro.family]

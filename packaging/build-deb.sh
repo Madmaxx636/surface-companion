@@ -60,7 +60,34 @@ f data/hooks/apt-80surface-companion etc/apt/apt.conf.d/80surface-companion
 f data/surface-companion.desktop usr/share/applications/surface-companion.desktop
 f data/surface-companion-autostart.desktop etc/xdg/autostart/surface-companion.desktop
 f data/surface-companion.svg usr/share/icons/hicolor/scalable/apps/surface-companion.svg
-f data/surface-companion.metainfo.xml usr/share/metainfo/io.github.madmaxx636.surface_companion.metainfo.xml
+f data/surface-companion-systemsettings.desktop usr/share/plasma/systemsettings/externalmodules/kcm_surface_companion.desktop
+f data/surface-companion-symbolic.svg usr/share/icons/hicolor/symbolic/apps/surface-companion-symbolic.svg
+# manual pages and shell completion
+for page in data/man/*; do
+  sec="${page##*.}"; d "usr/share/man/man$sec"
+  gzip -9nc "$page" > "$root/usr/share/man/man$sec/$(basename "$page").gz"
+  chmod 644 "$root/usr/share/man/man$sec/$(basename "$page").gz"
+done
+ln -s surface-companion-steam.1.gz "$root/usr/share/man/man1/surface-companion-game.1.gz"
+for c in data/completions/*; do f "$c" "usr/share/bash-completion/completions/$(basename "$c")"; done
+# software-centre metadata, with the release list taken from CHANGELOG.md and the dates of the tags
+d usr/share/metainfo
+python3 - "$version" > "$root/usr/share/metainfo/io.github.madmaxx636.surface_companion.metainfo.xml" <<'PY'
+import re, subprocess, sys, time
+current, releases = sys.argv[1], []
+for v in re.findall(r"^## (\S+)", open("CHANGELOG.md").read(), re.M):
+    date = subprocess.run(["git", "log", "-1", "--format=%cs", "v" + v.replace("~", "-")], capture_output=True,
+                          text=True).stdout.strip()
+    if date:
+        releases.append((v, date))
+if current not in [v for v, _ in releases]:
+    releases.insert(0, (current, time.strftime("%Y-%m-%d")))
+lines = "".join(f'    <release version="{v}" date="{date}"' + (' type="development"' if "~" in v else "") + "/>\n"
+                for v, date in releases)
+text = open("data/surface-companion.metainfo.xml").read()
+print(text.replace("  <content_rating", f"  <releases>\n{lines}  </releases>\n  <content_rating"), end="")
+PY
+chmod 644 "$root/usr/share/metainfo/io.github.madmaxx636.surface_companion.metainfo.xml"
 # The update repository, once its public key exists: installing this package then keeps it updated from the app store.
 if [[ -f data/surface-companion-archive.gpg ]]; then
   f data/surface-companion-archive.gpg usr/share/keyrings/surface-companion-archive.gpg
@@ -120,9 +147,10 @@ Version: $version
 Section: utils
 Priority: optional
 Architecture: all
+Homepage: https://github.com/Madmaxx636/surface-companion
 Maintainer: $maint
 Installed-Size: $size
-Depends: python3 (>= 3.10), python3-gi, gir1.2-glib-2.0, python3-pyqt6, dbus, polkitd | policykit-1, systemd
+Depends: python3 (>= 3.10), python3-gi, gir1.2-glib-2.0, python3-pyqt6, dbus, polkitd | policykit-1, pkexec | policykit-1, systemd, init-system-helpers (>= 1.54~)
 Recommends: thermald
 Suggests: iptsd, libcamera-tools, xorriso, squashfs-tools
 Description: Control and fix Microsoft Surface hardware on Linux
@@ -140,9 +168,12 @@ if [[ -f $root/etc/apt/sources.list.d/surface-companion.sources ]]; then
   echo /etc/apt/sources.list.d/surface-companion.sources >> "$ctl/conffiles"
 fi
 
+# The services are handled the way Debian packages do it (deb-systemd-helper): switched on when first installed,
+# and left alone afterwards, so one you turned off stays off through updates.
 cat > "$ctl/postinst" <<'S'
 #!/bin/sh
 set -e
+UNITS="surface-companion.service surface-companion-update.timer surface-companion-watch.service"
 if [ "$1" = configure ]; then
     python3 -m compileall -q /usr/lib/surface-companion >/dev/null 2>&1 || true
     if [ -z "$2" ] && [ ! -e /var/lib/surface-companion/autofix.json ]; then      # first install, not an upgrade
@@ -151,14 +182,37 @@ if [ "$1" = configure ]; then
     fi
     gtk-update-icon-cache -q /usr/share/icons/hicolor 2>/dev/null || true
     update-desktop-database -q /usr/share/applications 2>/dev/null || true
+fi
+if [ "$1" = configure ] || [ "$1" = abort-upgrade ] || [ "$1" = abort-remove ]; then
+    for unit in $UNITS; do
+        deb-systemd-helper unmask "$unit" >/dev/null || true
+        if deb-systemd-helper --quiet was-enabled "$unit"; then
+            deb-systemd-helper enable "$unit" >/dev/null || true
+        else
+            deb-systemd-helper update-state "$unit" >/dev/null || true
+        fi
+    done
     if [ -d /run/systemd/system ]; then
-        systemctl daemon-reload || true
-        systemctl reload dbus 2>/dev/null || systemctl reload dbus-broker 2>/dev/null || true
-        systemctl enable surface-companion.service || true
-        systemctl restart surface-companion.service || true
-        systemctl enable --now surface-companion-update.timer || true
-        systemctl enable surface-companion-watch.service || true
-        systemctl restart surface-companion-watch.service || true
+        systemctl --system daemon-reload >/dev/null || true
+        # the new service's bus policy, before it starts (works with dbus-daemon and dbus-broker)
+        dbus-send --system --type=method_call --dest=org.freedesktop.DBus / org.freedesktop.DBus.ReloadConfig >/dev/null 2>&1 || true
+        # restart starts them too; one that is switched off is left stopped
+        for unit in $UNITS; do
+            if deb-systemd-helper --quiet is-enabled "$unit"; then
+                # the timer is only started: restarting one whose boot delay has passed runs an update check at once,
+                # in the middle of this install
+                case "$unit" in *.timer) action=start ;; *) action=restart ;; esac
+                if [ "$unit" = surface-companion.service ] && grep -qs "/$unit" /proc/self/cgroup; then
+                    # an older version's own "Update" is installing this: restarting the service now would kill the
+                    # package manager half way, so it is restarted once the package manager has finished
+                    systemd-run --collect --quiet env PYTHONPATH=/usr/lib/surface-companion python3 -c \
+                        'import os; from surface_companion.fixes import auto; auto.wait_for_package_manager(); os.execvp("systemctl", ["systemctl", "restart", "surface-companion.service"])' \
+                        >/dev/null || true
+                    continue
+                fi
+                deb-systemd-invoke "$action" "$unit" >/dev/null || true
+            fi
+        done
     fi
 fi
 exit 0
@@ -166,25 +220,32 @@ S
 cat > "$ctl/prerm" <<'S'
 #!/bin/sh
 set -e
-if [ "$1" = remove ] || [ "$1" = deconfigure ]; then
-    if [ -d /run/systemd/system ]; then
-        systemctl disable --now surface-companion.service 2>/dev/null || true
-        systemctl disable --now surface-companion-update.timer 2>/dev/null || true
-        systemctl disable --now surface-companion-watch.service 2>/dev/null || true
-    fi
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+    deb-systemd-invoke stop surface-companion.service surface-companion-update.timer surface-companion-watch.service >/dev/null || true
 fi
 exit 0
 S
 cat > "$ctl/postrm" <<'S'
 #!/bin/sh
 set -e
+UNITS="surface-companion.service surface-companion-update.timer surface-companion-watch.service"
 case "$1" in
     remove|purge)
         rm -rf /usr/lib/surface-companion          # byte-code written by postinst
         rm -f /etc/polkit-1/rules.d/49-surface-companion.rules
-        [ -d /run/systemd/system ] && systemctl daemon-reload 2>/dev/null || true
+        [ -d /run/systemd/system ] && systemctl --system daemon-reload >/dev/null 2>&1 || true
         ;;
 esac
+# removed: masked, which keeps what was switched on so that installing again brings it back; purged: forgotten
+if command -v deb-systemd-helper >/dev/null; then
+    for unit in $UNITS; do
+        case "$1" in
+            remove) deb-systemd-helper mask "$unit" >/dev/null || true ;;
+            purge)  deb-systemd-helper purge "$unit" >/dev/null || true
+                    deb-systemd-helper unmask "$unit" >/dev/null || true ;;
+        esac
+    done
+fi
 if [ "$1" = purge ]; then
     rm -rf /var/lib/surface-companion
 fi

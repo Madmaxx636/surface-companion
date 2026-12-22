@@ -44,7 +44,10 @@ def in_config(arg: str) -> bool:
     if m == "kernelstub":
         return _arg_in_text(arg, sysfs.read("/etc/kernelstub/configuration", "") or "")
     if m == "grubby":
-        return arg in (sysfs.run(["grubby", "--info=ALL"]).stdout or "").split()
+        # One args="..." line per boot entry. Splitting on spaces would leave the quotes stuck to the first and last
+        # argument, and a newly added one is always last.
+        out = sysfs.run(["grubby", "--info=ALL"]).stdout or ""
+        return any(_arg_in_text(arg, ln) for ln in out.splitlines() if ln.startswith("args="))
     files = ["/etc/default/grub"] + [str(f) for f in sysfs.glob("/etc/default/grub.d/*.cfg")]
     return any(_arg_in_text(arg, sysfs.read(f, "") or "") for f in files)
 

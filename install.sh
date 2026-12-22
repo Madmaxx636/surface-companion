@@ -32,6 +32,7 @@ if [[ $mode == uninstall ]]; then
   rm -rf "$LIB"
   rm -rf /usr/share/plasma/plasmoids/org.surfacecompanion.widget
   rm -f /usr/bin/surface-companion /usr/bin/surface-companiond /usr/bin/surface-companion-ctl \
+        /usr/bin/surface-companion-steam /usr/bin/surface-companion-game \
         /usr/share/polkit-1/actions/org.surfacecompanion.policy \
         /usr/share/dbus-1/system.d/org.surfacecompanion.Daemon.conf \
         /usr/share/dbus-1/system-services/org.surfacecompanion.Daemon.service \
@@ -42,7 +43,12 @@ if [[ $mode == uninstall ]]; then
         /etc/kernel/install.d/95-surface-companion.install \
         /usr/share/applications/surface-companion.desktop \
         /etc/xdg/autostart/surface-companion.desktop \
-        /usr/share/icons/hicolor/scalable/apps/surface-companion.svg
+        /usr/share/icons/hicolor/scalable/apps/surface-companion.svg \
+        /usr/share/icons/hicolor/symbolic/apps/surface-companion-symbolic.svg \
+        /usr/share/plasma/systemsettings/externalmodules/kcm_surface_companion.desktop \
+        /usr/share/metainfo/io.github.madmaxx636.surface_companion.metainfo.xml \
+        /usr/share/bash-completion/completions/surface-companion /usr/share/bash-completion/completions/surface-companion-ctl
+  rm -f /usr/local/share/man/man1/surface-companion*.1.gz /usr/local/share/man/man8/surface-companiond.8.gz
   systemctl daemon-reload || true
   echo "Removed. Settings and fix records remain in /var/lib/surface-companion (delete it if you want)."
   echo "Fixes you applied are left in place; undo them from the Fixes page before uninstalling if you want them gone."
@@ -77,7 +83,16 @@ cat > /usr/bin/surface-companion-ctl <<'W'
 #!/bin/sh
 PYTHONPATH=/usr/lib/surface-companion exec python3 -m surface_companion.ctl "$@"
 W
-chmod 755 /usr/bin/surface-companion /usr/bin/surface-companiond /usr/bin/surface-companion-ctl
+cat > /usr/bin/surface-companion-steam <<'W'
+#!/bin/sh
+PYTHONPATH=/usr/lib/surface-companion exec python3 -m surface_companion.steamgs "$@"
+W
+cat > /usr/bin/surface-companion-game <<'W'
+#!/bin/sh
+PYTHONPATH=/usr/lib/surface-companion exec python3 -m surface_companion.steamgs --game "$@"
+W
+chmod 755 /usr/bin/surface-companion /usr/bin/surface-companiond /usr/bin/surface-companion-ctl \
+          /usr/bin/surface-companion-steam /usr/bin/surface-companion-game
 rm -rf /usr/share/plasma/plasmoids/org.surfacecompanion.widget
 install -d /usr/share/plasma/plasmoids
 cp -r "$here/data/plasmoid/org.surfacecompanion.widget" /usr/share/plasma/plasmoids/
@@ -99,6 +114,15 @@ command -v kernel-install >/dev/null && install -Dm755 "$here/data/hooks/kernel-
 install -Dm644 "$here/data/surface-companion.desktop" /usr/share/applications/surface-companion.desktop
 install -Dm644 "$here/data/surface-companion-autostart.desktop" /etc/xdg/autostart/surface-companion.desktop
 install -Dm644 "$here/data/surface-companion.svg" /usr/share/icons/hicolor/scalable/apps/surface-companion.svg
+install -Dm644 "$here/data/surface-companion-systemsettings.desktop" /usr/share/plasma/systemsettings/externalmodules/kcm_surface_companion.desktop
+install -Dm644 "$here/data/surface-companion-symbolic.svg" /usr/share/icons/hicolor/symbolic/apps/surface-companion-symbolic.svg
+install -Dm644 "$here/data/surface-companion.metainfo.xml" /usr/share/metainfo/io.github.madmaxx636.surface_companion.metainfo.xml
+for page in "$here"/data/man/*; do
+  sec="${page##*.}"; install -d "/usr/local/share/man/man$sec"
+  gzip -9nc "$page" > "/usr/local/share/man/man$sec/$(basename "$page").gz"
+done
+ln -sf surface-companion-steam.1.gz /usr/local/share/man/man1/surface-companion-game.1.gz
+for c in "$here"/data/completions/*; do install -Dm644 "$c" "/usr/share/bash-completion/completions/$(basename "$c")"; done
 gtk-update-icon-cache -q /usr/share/icons/hicolor 2>/dev/null || true
 update-desktop-database -q /usr/share/applications 2>/dev/null || true
 

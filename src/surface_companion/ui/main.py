@@ -3,17 +3,19 @@ from __future__ import annotations
 from collections import defaultdict, deque
 
 from PyQt6.QtCore import QTimer, Qt, pyqtSignal
+from PyQt6.QtGui import QKeySequence, QShortcut
 from PyQt6.QtWidgets import (QMenu as _QMenu, QButtonGroup, QFrame, QHBoxLayout, QLabel, QMainWindow, QPushButton,
                              QStackedWidget, QTabBar, QSystemTrayIcon, QVBoxLayout, QWidget)
 
-from . import icons, prefs, theme
+from . import desktopnotify, icons, prefs, theme
 from .backend import Backend
-from .. import updates
+from .. import errorlog, updates
 import subprocess
 import time
 
 from ..pkg import community, nvidia as nvidia_mod
 from .dialogs import JobDialog, confirm, confirm_risk, notify
+from . import welcome
 from .welcome import Tour, WelcomeWizard
 from .tuning import TuningPage
 from .pages import (BookPage, CameraPage, DisplayPage, FixesPage, OverviewPage, PenPage, PerformancePage,
@@ -39,6 +41,7 @@ class MainWindow(QMainWindow):
     def __init__(self, backend: Backend):
         super().__init__()
         self.backend = backend
+        self.setup_open = False                 # the first-start window is showing
         self.state: dict | None = None
         self.software: dict | None = None
         self.updates: list = []
@@ -52,6 +55,14 @@ class MainWindow(QMainWindow):
         self.setWindowIcon(icons.app_icon())
         self.resize(1000, 700)
         self.setMinimumSize(760, 520)
+        saved_size = prefs.get("window")
+        if saved_size:
+            try:
+                self.restoreGeometry(saved_size)
+            except TypeError:                       # a damaged setting; keep the usual size
+                pass
+        for keys, action in (("Ctrl+Q", self.close_for_real), ("Ctrl+W", self.close), ("F5", self.refresh)):
+            QShortcut(QKeySequence(keys), self, activated=action)
 
         root = QWidget()
         self.setCentralWidget(root)
@@ -190,10 +201,12 @@ class MainWindow(QMainWindow):
         self.tray = None
         if not QSystemTrayIcon.isSystemTrayAvailable():
             return
-        self.tray = QSystemTrayIcon(icons.app_icon(), self)
+        self.tray = QSystemTrayIcon(icons.tray_icon(), self)
         self.tray.setToolTip("Surface Companion")
         self.tray_ui = TrayMenu(self)
         self.tray.setContextMenu(self.tray_ui.menu)
+        self.notifier = desktopnotify.Notifier(self.show_page, parent=self)
+        self.tray.messageClicked.connect(lambda: self.show_page())      # where the fallback message is used
         self.tray.activated.connect(lambda r: self.showNormal() or self.activateWindow()
                                     if r == QSystemTrayIcon.ActivationReason.Trigger else None)
         self.tray.show()
@@ -205,11 +218,16 @@ class MainWindow(QMainWindow):
         self.tray_ui.update_state(self.state)
 
     def close_for_real(self):
+        self.remember_size()
         self.tray = None
         from PyQt6.QtWidgets import QApplication
         QApplication.quit()
 
+    def remember_size(self):
+        prefs.put("window", self.saveGeometry())
+
     def closeEvent(self, e):
+        self.remember_size()
         if getattr(self, "tray", None) and self.tray.isVisible():
             self.hide()      # keep running in the tray so profile switching stays one click away
             e.ignore()
@@ -217,13 +235,39 @@ class MainWindow(QMainWindow):
             e.accept()
 
     # -- first run, setup and tour
+    def tell_about_sleep_test(self):
+        """A sleep test that never woke up is only noticed after the computer has been switched on again."""
+        def got(r):
+            when = str(r.get("t"))                               # stored preferences come back as text
+            if r.get("state") == "no-wake" and prefs.get("sleeptest_told", "") != when:
+                prefs.put("sleeptest_told", when)
+                self.notify("The sleep test did not wake up",
+                            "What the computer logged is in the report: System test, Full diagnostic report.")
+        self.backend.call("sleep_test_result", ok=got, err=lambda m: None)
+
     def maybe_first_run(self):
-        if not prefs.get("firstrun_done", False):
+        resume = welcome.load_resume()
+        if resume:                                    # setup is waiting for a restart, and then carries on
+            if resume.get("boot") == welcome.boot_id():
+                return
+            if resume.get("tries", 0) < welcome.MAX_ASKS:
+                self.run_welcome(resume)
+            else:                                     # enough: say so once instead of going quiet half set up
+                welcome.save_resume(None)
+                prefs.put("firstrun_done", True)
+                self.notify("Setup isn't finished", "A step is still waiting for something at start-up. Run setup "
+                            "again from the Help menu when you're ready.")
+            return
+        if not prefs.get("firstrun_done", False) and not welcome.snoozed():
             self.run_welcome()
 
-    def run_welcome(self):
-        dlg = WelcomeWizard(self)
-        dlg.exec()
+    def run_welcome(self, resume=None):
+        self.setup_open = True              # an update of the app waits until setup is closed before restarting it
+        try:
+            dlg = WelcomeWizard(self, resume=resume or None)     # a menu click passes False
+            dlg.exec()
+        finally:
+            self.setup_open = False
         self.refresh()
         self.backend.call("get_software", ok=self._software_and_page, err=lambda m: None)
         if dlg.want_tour:
@@ -323,7 +367,6 @@ class MainWindow(QMainWindow):
 
     def listen_for_errors(self):
         """Tell the person once when a new kind of error is recorded, from whichever thread it happened on."""
-        from .. import errorlog
         self._error_told = 0.0
         self.error_seen.connect(self._on_error)
         errorlog.on_new = self.error_seen.emit
@@ -338,8 +381,11 @@ class MainWindow(QMainWindow):
                     "(About, Bug log).")
 
     def notify(self, title: str, text: str):
+        text = str(text).replace("<", "‹").replace(">", "›")    # notifications would read <...> as formatting and hide it
         if getattr(self, "tray", None):
-            self.tray.showMessage(title, text, icons.app_icon(), 15000)
+            notifier = getattr(self, "notifier", None)
+            if not (notifier and notifier.send(title, text)):
+                self.tray.showMessage(title, text, icons.app_icon(), 15000)
         else:
             self.toast(f"{title}: {text}")
 
@@ -510,12 +556,25 @@ class MainWindow(QMainWindow):
                              lambda ok, m: self.backend.call("get_software", ok=self._software_and_page))
         self.backend.call("plan_install", {"ids": ids}, ok=got, err=self.toast)
 
-    def install_nvidia(self):
-        """Plan the NVIDIA driver install, show it, then run it (in a terminal when Secure Boot needs prompts)."""
+    def install_nvidia(self, on_done=None):
+        """Plan the NVIDIA driver install, show it, then run it (in a terminal when Secure Boot needs prompts).
+        `on_done(status, message)` hears how it went: done, failed, skipped, or terminal (still running there)."""
+        in_setup = callable(on_done)               # a button's click passes False
+        done = on_done if in_setup else (lambda status, msg: None)
+
         def got(info):
-            pl = info["plan"]
+            try:
+                start(info["plan"])
+            except Exception as e:  # noqa: BLE001 - setup has to hear about it, or it waits for ever
+                errorlog.record("window: NVIDIA installer", exc=e)
+                self.toast(f"The NVIDIA installer couldn't start: {e}")
+                done("failed", f"The installer couldn't start: {e}")
+
+        def start(pl):
             if pl["blockers"]:
-                confirm(self, "NVIDIA driver", "\n".join(pl["blockers"]), "", "OK")
+                if not in_setup:                                # setup shows the reason on the step's own line
+                    confirm(self, "NVIDIA driver", "\n".join(pl["blockers"]), "", "OK")
+                done("failed", "\n".join(pl["blockers"]))
                 return
             detail = "\n".join(f"• {s['title']}\n    {s['describe']}" for s in pl["steps"])
             detail += "\n\n" + "\n".join(pl["notes"]) + "\n\nThings to know:\n" + "\n".join("• " + r for r in pl["risks"])
@@ -524,17 +583,27 @@ class MainWindow(QMainWindow):
             if not confirm(self, "Install the NVIDIA driver?",
                            "This installs NVIDIA's own graphics driver for the discrete GPU.", detail + "\n\n" + where,
                            "Install"):
+                done("skipped", "You chose not to install it.")
                 return
             if pl["interactive"]:
                 cmd = community.terminal_command(["bash", "-c", nvidia_mod.terminal_script(pl["steps"])])
                 if not cmd:
                     notify(self, "No terminal found", "Open a terminal and run:\n\n" + nvidia_mod.terminal_script(pl["steps"]))
+                    done("terminal", "Run the commands shown in a terminal, then restart.")
                     return
                 subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 self.toast("Opened a terminal. Restart when it says it has finished, then complete the key screen.")
+                done("terminal", "Finish it in the terminal that opened, then restart and complete the key screen.")
             else:
-                self.run_job("Installing NVIDIA driver", "install_nvidia", {}, lambda ok, m: self.refresh())
-        self.backend.call("get_nvidia", ok=got, err=self.toast)
+                def finished(ok, m):
+                    self.refresh()
+                    done("done" if ok else "failed", m)
+                self.run_job("Installing NVIDIA driver", "install_nvidia", {}, finished)
+
+        def failed(m):
+            self.toast(m)
+            done("failed", m)
+        self.backend.call("get_nvidia", ok=got, err=failed)
 
     def _software_and_page(self, d):
         self._got_software(d)
