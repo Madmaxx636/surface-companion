@@ -22,24 +22,29 @@ class Notifier(QObject):
         super().__init__(parent)
         self.bus = bus or QDBusConnection.sessionBus()
         self.open_app, self.sent = open_app, set()
+        self.buttons: dict = {}        # notification -> {button key: what it does}
         self.bus.connect("", PATH, SERVICE, "ActivationToken", self.permit)
         self.bus.connect("", PATH, SERVICE, "ActionInvoked", self.clicked)
 
     @staticmethod
-    def arguments(title: str, body: str) -> list:
-        """For Notify: name, notification to replace, icon, title, text, buttons, hints, how long."""
+    def arguments(title: str, body: str, buttons=()) -> list:
+        """For Notify: name, notification to replace, icon, title, text, buttons, hints, how long.
+        `buttons` are (key, label, what to do) besides the usual click to open the app."""
+        keys = ["default", "Open"] + [part for key, label, _ in buttons for part in (key, label)]
         return ["Surface Companion", QDBusArgument(0, QMetaType.Type.UInt.value), "surface-companion", title, body,
-                QDBusArgument(["default", "Open"], QMetaType.Type.QStringList.value),
+                QDBusArgument(keys, QMetaType.Type.QStringList.value),
                 {"desktop-entry": "surface-companion"}, -1]
 
-    def send(self, title: str, body: str) -> bool:
+    def send(self, title: str, body: str, buttons=()) -> bool:
         """False when there is nobody to show it, so the caller can fall back."""
         msg = QDBusMessage.createMethodCall(SERVICE, PATH, SERVICE, "Notify")
-        msg.setArguments(self.arguments(title, body))
+        msg.setArguments(self.arguments(title, body, buttons))
         reply = self.bus.call(msg, QDBus.CallMode.Block, 2000)
         if reply.type() != QDBusMessage.MessageType.ReplyMessage:
             return False
-        self.sent.add(reply.arguments()[0])
+        nid = reply.arguments()[0]
+        self.sent.add(nid)
+        self.buttons[nid] = {key: do for key, _, do in buttons}
         return True
 
     @pyqtSlot(QDBusMessage)
@@ -54,4 +59,4 @@ class Notifier(QObject):
         args = message.arguments()
         if len(args) == 2 and args[0] in self.sent:
             self.sent.discard(args[0])
-            self.open_app()
+            self.buttons.pop(args[0], {}).get(args[1], self.open_app)()

@@ -10,6 +10,7 @@ from PyQt6.QtWidgets import (QMenu as _QMenu, QButtonGroup, QFrame, QHBoxLayout,
 from . import desktopnotify, icons, prefs, theme
 from .backend import Backend
 from .. import errorlog, updates
+from ..hw import inputswitch
 import subprocess
 import time
 
@@ -162,6 +163,8 @@ class MainWindow(QMainWindow):
         self.toast_timer = QTimer(self, singleShot=True, interval=7000)
         self.toast_timer.timeout.connect(self.toast_label.hide)
 
+        self.inputs_off: list[dict] = []      # built-in keyboard or touchpad that KDE has switched off
+        self._inputs_told, self._started = "", time.monotonic()
         self.nav_group.buttonToggled.connect(self._nav_icons)
         self.set_advanced(self.advanced, save=False)
         self.restyle()
@@ -178,7 +181,9 @@ class MainWindow(QMainWindow):
         self.autofix_timer.start()
         self.updates_timer = QTimer(self, interval=60_000)
         self.updates_timer.timeout.connect(self.check_updates)
+        self.updates_timer.timeout.connect(self.check_inputs)
         self.updates_timer.start()
+        QTimer.singleShot(3_000, self.check_inputs)
         self._hot_since = self._hot_told = None
         # at login: ask the service to look, then report anything it installed
         QTimer.singleShot(20_000, lambda: self.backend.call("check_updates_on_login", ok=lambda _: None,
@@ -341,6 +346,44 @@ class MainWindow(QMainWindow):
         if bad:
             self.notify("A fix could not be applied", f"{bad[0]['title']}: {bad[0]['msg']} See the Fixes page.")
 
+    # -- a built-in keyboard or touchpad switched off in KDE
+    def check_inputs(self):
+        self.backend.run_local(inputswitch.switched_off, ok=self._got_inputs, err=lambda m: None)
+
+    def _got_inputs(self, off: list | None):
+        if off is None:                                 # not KDE, or KDE didn't answer: nothing learned
+            return
+        if off != self.inputs_off:
+            self.inputs_off = off
+            self.pages["overview"]._render_attention()
+            self.pages["test"].inputs_changed()
+        if not off:
+            self._inputs_told = ""
+            if prefs.get("inputs_left_off", ""):
+                prefs.put("inputs_left_off", "")
+            return
+        key = "|".join(sorted({d["name"] for d in off}))
+        # a touchpad switched off later on was most likely switched off on purpose, with its shortcut
+        early = time.monotonic() - self._started < 150
+        if key in (self._inputs_told, prefs.get("inputs_left_off", "")) or not (early or any(d["keyboard"] for d in off)):
+            return
+        self._inputs_told = key
+        what = inputswitch.what(off)
+        self.notify(f"Your Surface's {what} {'are' if ' and ' in what else 'is'} switched off",
+                    "KDE is set to ignore it. It isn't broken.",
+                    buttons=[("on", "Turn it on", self.turn_inputs_on),
+                             ("leave", "Leave it off", lambda: prefs.put("inputs_left_off", key))])
+
+    def turn_inputs_on(self):
+        def done(left: list):
+            self._got_inputs(left)
+            if left:
+                self.notify("Couldn't switch it on", "KDE didn't accept the change. The switch is the Enabled=false "
+                            "line in ~/.config/kcminputrc.")
+            else:
+                self.toast("Switched on.")
+        self.backend.run_local(inputswitch.turn_on, ok=done, err=lambda m: self.toast(f"Couldn't switch it on: {m}"))
+
     def check_updates(self):
         self.backend.call("get_updates", ok=self._got_updates, err=lambda m: None)
 
@@ -380,11 +423,11 @@ class MainWindow(QMainWindow):
                     f"{entry.get('source', 'The app')}: {entry.get('message', '')[:120]}. It was saved to the bug log "
                     "(About, Bug log).")
 
-    def notify(self, title: str, text: str):
+    def notify(self, title: str, text: str, buttons=()):
         text = str(text).replace("<", "‹").replace(">", "›")    # notifications would read <...> as formatting and hide it
         if getattr(self, "tray", None):
             notifier = getattr(self, "notifier", None)
-            if not (notifier and notifier.send(title, text)):
+            if not (notifier and notifier.send(title, text, buttons)):
                 self.tray.showMessage(title, text, icons.app_icon(), 15000)
         else:
             self.toast(f"{title}: {text}")

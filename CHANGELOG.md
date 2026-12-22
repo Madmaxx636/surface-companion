@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A keyboard or touchpad that KDE has switched off is spotted.** KDE can be told to ignore the Surface's own
+  keyboard, which then looks broken although it works in the boot menu and on a live USB. The app now says so in a
+  notification, on the Home page and in the health check, each with a button that turns it back on. A report saved
+  from the app or with `surface-companion-ctl diag` also lists which input devices KDE has switched off.
 - **New first start.** The app checks your model and system, shows what it will set up on one screen (what your model
   needs is already ticked), installs it with a line per step, and then tests your Surface and says what works and what
   doesn't. If a restart is needed, including for the Secure Boot key, it tells you what the blue screen will ask,

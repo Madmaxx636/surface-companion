@@ -11,6 +11,7 @@ from .. import errorlog, parity, records, sysfs, systemtest
 from ..device import Device
 from ..fixes.base import WAITING_PREFIX
 from ..fixes.pl4 import APPLY_AGAIN
+from ..hw import inputswitch
 from . import guided, prefs, theme
 from .backend import NOT_RUNNING
 from .dialogs import confirm, notify
@@ -1019,7 +1020,10 @@ class WelcomeWizard(QDialog):
             if self.closed:
                 return
             if isinstance(res, dict) and res.get("id") and res.get("status"):
-                self.checked[res["id"]] = {**res, "detail": res.get("detail") or ""}
+                res = {**res, "detail": res.get("detail") or ""}
+                if res["id"] == "input":             # a keyboard switched off in KDE is only visible from here
+                    res = inputswitch.annotate(res, getattr(self.win, "inputs_off", None))
+                self.checked[res["id"]] = res
             self.verify_bar.setValue(i + 1)
             self._next_check(ids, i + 1)
         self.b.call("run_test", {"id": ids[i]}, ok=got, err=lambda m: self._next_check(ids, i + 1))

@@ -15,7 +15,7 @@ from ..pkg import community, distro as dist, installmedia, isofetch, usbkit
 from .dialogs import ChangelogDialog, confirm, confirm_risk, notify
 from . import prefs
 from .. import changelog, errorlog, handson as hands, updates
-from ..hw import throttle
+from ..hw import inputswitch, throttle
 from .widgets import (Banner, Card, ChoiceGroup, Collapsible, Pill, Row, SliderRow, Sparkline, Toggle, button, label, separator)
 
 
@@ -377,6 +377,9 @@ class OverviewPage(Page):
 
     def _render_attention(self):
         items = []
+        off = getattr(self.win, "inputs_off", None)
+        if off:
+            items.append((f"KDE has switched off your Surface's {inputswitch.what(off)}. It isn't broken.", "inputs"))
         if self._fixes_counts:
             items.append((f"{len(self._fixes_counts)} recommended fix{'es' if len(self._fixes_counts) != 1 else ''} "
                           "for your model", "fixes"))
@@ -404,7 +407,10 @@ class OverviewPage(Page):
             w.setLayout(r)
             r.setContentsMargins(0, 0, 0, 0)
             r.addWidget(label(text), 1)
-            r.addWidget(button("Review", on_click=lambda p=page: self.win.goto(p)))
+            if page == "inputs":
+                r.addWidget(button("Turn it on", "primary", self.win.turn_inputs_on))
+            else:
+                r.addWidget(button("Review", on_click=lambda p=page: self.win.goto(p)))
             self.attention_list.addWidget(w)
 
 
@@ -1526,6 +1532,7 @@ class TestPage(Page):
         self.hands_results: dict[str, dict] = {}
         self.stress_result: dict | None = None
         self.running = False
+        self._input_result: dict | None = None
 
         bar = QHBoxLayout()
         self.run_btn = button("Run health check", "primary", self.run_all)
@@ -1732,6 +1739,8 @@ class TestPage(Page):
         self.running = True
         self.run_btn.setEnabled(False)
         self.results = {}
+        self._input_result = None
+        getattr(self.win, "check_inputs", lambda: None)()
         while self.rows.count():
             w = self.rows.takeAt(0).widget()
             if w:
@@ -1762,6 +1771,9 @@ class TestPage(Page):
         self.b.call("run_test", {"id": ids[i]}, ok=got, err=failed)
 
     def _show(self, res):
+        if res["id"] == "input":                     # the service can't see KDE's switches; this window can
+            self._input_result = res
+            res = inputswitch.annotate(res, getattr(self.win, "inputs_off", None))
         self.results[res["id"]] = res
         row = self.row_widgets.get(res["id"])
         if not row:
@@ -1771,11 +1783,37 @@ class TestPage(Page):
         pill.set(text, tone)
         desc = res["detail"] + (f"\n→ {res['hint']}" if res["hint"] and res["status"] in ("warn", "fail") else "")
         row.set_desc(desc)
+        if res["id"] == "input":
+            self._offer_turn_on(row, res.get("fix") == "inputs_on")
+
+    def _offer_turn_on(self, row, wanted: bool):
+        have = getattr(row, "fix_button", None)
+        if wanted and have is None:
+            row.fix_button = button("Turn it on", "primary", self.win.turn_inputs_on)
+            row.layout().addWidget(row.fix_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        elif not wanted and have is not None:
+            have.hide()
+            have.deleteLater()
+            row.fix_button = None
+
+    def inputs_changed(self):
+        """A switch was found off, or has been turned back on, since the health check ran."""
+        if self._input_result and "input" in self.row_widgets:
+            self._show(self._input_result)
+            if not self.running:
+                self._summarize()
 
     def _finish(self):
         self.running = False
         self.run_btn.setEnabled(True)
         self.run_btn.setText("Run again")
+        self._summarize()
+        self.render_parity()
+        if self._guided_after:
+            self._guided_after = False
+            self._open_guided()
+
+    def _summarize(self):
         s = self.systemtest.summarize(list(self.results.values()))
         c = s["counts"]
         verdict = {"ok": "Everything checked out.", "warn": "Mostly fine, with some things to look at.",
@@ -1784,10 +1822,6 @@ class TestPage(Page):
                                   f"{c['skip']} skipped")
         self.summary_text.setObjectName("")
         self.summary_text.setStyleSheet("")
-        self.render_parity()
-        if self._guided_after:
-            self._guided_after = False
-            self._open_guided()
 
     # ---- stress
     def run_stress(self):
@@ -1862,6 +1896,7 @@ class TestPage(Page):
             # the background service cannot see this window's own error log, so it is added here
             mine = errorlog.render(errorlog.entries(limit=10)) or "(none)"
             text = text + "\n" + diag.section("ERRORS SEEN BY THE WINDOW", mine)
+            text = text + "\n" + diag.section("INPUT DEVICE SWITCHES (KDE)", inputswitch.report)
             path, _ = QFileDialog.getSaveFileName(self, "Save diagnostic report", str(Path.home() / name), "Text files (*.txt)")
             if path:
                 Path(path).write_text(text)

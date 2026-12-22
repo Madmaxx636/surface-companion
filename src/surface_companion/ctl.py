@@ -95,7 +95,10 @@ def main(argv=None) -> int:
             import os
             from pathlib import Path
             from . import device, diag
+            from .hw import inputswitch
             text = call("get_diagnostics", {})
+            # only this session can see KDE's switches
+            text = text + "\n" + diag.section("INPUT DEVICE SWITCHES (KDE)", inputswitch.report)
             target = Path(argv[1]) if len(argv) == 2 else Path.home() / diag.default_name(device.detect())
             print(diag.write(target, text))
         elif argv[:1] == ["open"]:
