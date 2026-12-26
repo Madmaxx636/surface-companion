@@ -21,6 +21,7 @@ import math
 import re
 
 from .. import sysfs
+from ..hw.ram import guard as running_guard
 from . import bootloader
 from .base import MARK, Ctx, Log, is_managed, remove_managed, sh, write_managed
 
@@ -238,6 +239,45 @@ def zram_revert(c: Ctx, log: Log) -> None:
         _drop_swapfile(SWAPFILE, log)
     _zram_undo(log)
     log("zram removed; the zram-generator package is left installed")
+
+
+# ------------------------------------------------------------------ closing a program before the computer freezes
+
+GUARD_MARK = "/etc/systemd/system/earlyoom.service.d/surface-companion.conf"       # says this app switched it on
+
+
+def guard_applies(c: Ctx) -> bool:
+    return c.distro.family in ZRAM_PACKAGE
+
+
+def guard_detect(c: Ctx) -> str:
+    return "applied" if running_guard() else "available"
+
+
+def guard_note(c: Ctx) -> str:
+    running = running_guard()
+    return f"{running} is already doing this here." if running and not is_managed(GUARD_MARK) else ""
+
+
+def guard_apply(c: Ctx, log: Log) -> None:
+    if running_guard():
+        log("Something is already doing this; nothing to change")
+        return
+    if not sysfs.have("earlyoom"):
+        argv = {"debian": ["apt-get", "install", "-y", "earlyoom"], "fedora": ["dnf", "install", "-y", "earlyoom"],
+                "arch": ["pacman", "-S", "--needed", "--noconfirm", "earlyoom"]}[c.distro.family]
+        sh(argv, log, 900)
+    write_managed(GUARD_MARK, "[Service]\n")
+    sh(["systemctl", "daemon-reload"], log)
+    sh(["systemctl", "enable", "--now", "earlyoom"], log)
+
+
+def guard_revert(c: Ctx, log: Log) -> None:
+    if not is_managed(GUARD_MARK):
+        raise RuntimeError("This app didn't switch this on, so it leaves it alone")
+    sh(["systemctl", "disable", "--now", "earlyoom"], log)
+    remove_managed(GUARD_MARK)
+    sysfs.run(["systemctl", "daemon-reload"], timeout=60)
 
 
 # ------------------------------------------------------------------ hibernation swap fix

@@ -3,6 +3,9 @@
 By default this only lowers them: the firmware's own values are recorded each boot before anything is written, and
 every setting is clamped to them, so the worst a setting can do is make the machine slower.
 
+There is one setting for the charger, one for the battery and, on computers that can tell they are being used as a
+tablet, one for that. Left on Default, the tablet one means "whatever the power source says".
+
 The power limits (not the temperature) can be raised past the firmware's, as an opt-in per power source: the "Max
 performance" preset, or a custom setting with "raise" on. Even then they stop at CEILING, and the throttle temperature
 never goes above the firmware's, so the CPU's own thermal protection is untouched. The service re-checks every few
@@ -15,6 +18,7 @@ import os
 from pathlib import Path
 
 from .. import automation, records, sysfs
+from . import posture
 
 PRESETS = {"default": "Default", "balanced": "Balanced", "cool": "Cool", "quiet": "Quiet", "max": "Max performance",
            "custom": "Custom"}
@@ -24,7 +28,7 @@ CEILING = {"pl1": 28, "pl2": 40, "window": 56}
 MIN_WINDOW = 1
 #          °C below factory, share of factory sustained power, share of burst power, turbo
 _SHAPE = {"balanced": (5, 0.80, 0.70, True), "cool": (12, 0.60, 0.45, True), "quiet": (18, 0.40, 0.30, False)}
-SOURCES = ("ac", "battery")
+SOURCES = ("ac", "battery", "tablet")
 MIN_TEMP, MIN_WATTS = 60, 5
 MAX_PERF = "/sys/devices/system/cpu/intel_pstate/max_perf_pct"
 MIN_PERF = 30
@@ -36,7 +40,7 @@ def state_path() -> Path:
 
 
 def load() -> dict:
-    s = {"ac": {"preset": "default"}, "battery": {"preset": "default"}, "factory": None, "boot": None, "changed": False}
+    s = {**{source: {"preset": "default"} for source in SOURCES}, "factory": None, "boot": None, "changed": False}
     try:
         saved = json.loads(state_path().read_text())
     except (OSError, ValueError):
@@ -197,8 +201,16 @@ def _put(path, value, errors: list[str]) -> None:
         errors.append(f"{path}: {e.strerror or e}")
 
 
-def current_source() -> str:
+def power_source() -> str:
     return "battery" if automation.on_ac() is False else "ac"
+
+
+def current_source(s: dict | None = None) -> str:
+    """Which setting counts now: the tablet one while used as a tablet, if it is set to anything."""
+    s = s or load()
+    if s["tablet"].get("preset") != "default" and posture.tablet_mode():
+        return "tablet"
+    return power_source()
 
 
 def _cpu_temp() -> float | None:
@@ -218,7 +230,7 @@ def hold_temperature() -> None:
         return
     s = load()
     ours = s.get("perf_cap")
-    setting = s[current_source()]
+    setting = s[current_source(s)]
     if setting.get("preset") == "default":
         if ours:
             sysfs.write(MAX_PERF, 100)
@@ -249,7 +261,7 @@ def apply(source: str | None = None) -> list[str]:
     if not supported():
         return []
     s = load()
-    wanted = s[source or current_source()]
+    wanted = s[source or current_source(s)]
     if all(s[k].get("preset") == "default" for k in SOURCES) and not (s["changed"] and s["boot"] == _boot_id()):
         return []
     fac = factory(s)
@@ -310,7 +322,9 @@ def state() -> dict:
     s = load()
     fac = s["factory"] if s["factory"] and s["boot"] == _boot_id() else _read_hardware()
     top = ranges(fac)
-    return {"supported": True, "factory": top, "ceiling": ceiling(top), "source": current_source(), "presets": PRESETS,
+    tablet = posture.tablet_mode()
+    return {"supported": True, "factory": top, "ceiling": ceiling(top), "source": current_source(s), "presets": PRESETS,
+            "power_source": power_source(), "tablet": None if tablet is None else {"now": tablet},
             "settings": {k: s[k] for k in SOURCES},
             "values": {k: resolve(s[k], top) for k in SOURCES},
             "now": ranges(_read_hardware())}

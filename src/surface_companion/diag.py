@@ -92,6 +92,16 @@ def collect(dev: Device, distro: dist.Distro, answers: dict[str, bool] | None = 
         return "\n".join([_cmd(["mokutil", "--sb-state"], 3), _cmd(["dkms", "status"], 20), "",
                           "Loaded: " + (", ".join(sorted(mods)) or "none of interest")])
 
+    def memory_part():
+        from .hw import posture, ram
+        m, z = ram.meminfo(), ram.zram()
+        held = (f"holding {ram.size(z['stored'])} in {ram.size(z['takes'])}, room for {ram.size(z['free'])} more" if z
+                else "not set up")                        # no program names: reports get passed around
+        return "\n".join([f"memory: {ram.size(m['total'])}, {ram.size(m['available'])} free",
+                          f"compressed memory: {held}", f"closes a program when full: {ram.guard() or 'nothing'}",
+                          f"tablet mode: {posture.tablet_mode()}"])
+
+    out.append(section("MEMORY", memory_part))
     out.append(section("SLEEP AND HIBERNATE", sleep_part))
     out.append(section("SLEEP TEST", sleep_test_part))
     out.append(section("TOUCHPAD", touchpad.report_text))

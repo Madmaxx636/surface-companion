@@ -30,7 +30,8 @@ Taken on a Surface Laptop 3 with Ubuntu 26.04 (KDE). Simple view hides the advan
 | Area | What you can do |
 |---|---|
 | Display & keyboard | Screen brightness, keyboard backlight |
-| Performance & thermals | Surface power profile (Battery Saver / Recommended / Better / Best); live temperatures, fan speed and CPU throttling with a few minutes of history; every sensor on request |
+| Performance & thermals | Surface power profile (Battery Saver / Recommended / Better / Best); live temperatures, fan speed and CPU throttling with a few minutes of history; every sensor on request; watt and temperature limits set separately for the charger, the battery and tablet mode |
+| Memory | What is using it; compressed memory; compresses idle apps when memory runs low (on by itself at 8 GB or less); closes the biggest program before a full computer freezes |
 | Power & sleep | Sleep mode (modern standby or deep), lid action, lid wake, charge limit, battery health, sleep/hibernate now |
 | Touch & pen | Detect touchscreen and pen, a touchpad click test that shows where a missed click is lost, restart `iptsd`, install touch support, check the sensors behind screen rotation |
 | Cameras | Which camera hardware you have, whether drivers, firmware and libcamera are in place, install camera support, a camera access (video group) fix, an optional virtual camera (v4l2loopback) with an on/off switch, IR cameras marked unsupported where they are, and (behind a warning) community camera drivers |

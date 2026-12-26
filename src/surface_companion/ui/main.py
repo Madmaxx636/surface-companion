@@ -19,7 +19,7 @@ from .dialogs import JobDialog, confirm, confirm_risk, notify
 from . import welcome
 from .welcome import Tour, WelcomeWizard
 from .tuning import TuningPage
-from .pages import (BookPage, CameraPage, DisplayPage, FixesPage, OverviewPage, PenPage, PerformancePage,
+from .pages import (BookPage, CameraPage, DisplayPage, FixesPage, MemoryPage, OverviewPage, PenPage, PerformancePage,
                     PowerPage, SoftwarePage, TestPage, AboutPage)
 from .tray import TrayMenu, tooltip as tray_tooltip
 from .widgets import label
@@ -29,11 +29,11 @@ AUTOFIX_POLL_MS = 5 * 60 * 1000
 POLL_MS = 2500
 HIDDEN_POLL_MS = 10_000
 # the sidebar: related pages share one entry and appear as tabs
-SECTIONS = (("Home", "home", ("overview",)), ("Performance", "performance", ("performance", "tuning")),
+SECTIONS = (("Home", "home", ("overview",)), ("Performance", "performance", ("performance", "memory", "tuning")),
             ("Battery & Sleep", "sleep", ("sleep",)), ("Screen & Input", "display", ("display", "pen", "camera")),
             ("Surface Book", "book", ("book",)), ("Updates & Fixes", "fixes", ("software", "fixes")),
             ("System test", "test", ("test",)), ("About", "about", ("about",)))
-TAB_NAMES = {"performance": "Power & heat", "tuning": "Cores & graphics", "software": "Software", "fixes": "Fixes"}
+TAB_NAMES = {"performance": "Power & heat", "memory": "Memory", "tuning": "Cores & graphics", "software": "Software", "fixes": "Fixes"}
 
 
 class MainWindow(QMainWindow):
@@ -84,7 +84,7 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget()
         self.pages: dict[str, QWidget] = {}
         self.nav: dict[str, QPushButton] = {}
-        classes = {c.key: c for c in (OverviewPage, DisplayPage, PerformancePage, PowerPage, BookPage, PenPage,
+        classes = {c.key: c for c in (OverviewPage, DisplayPage, PerformancePage, MemoryPage, PowerPage, BookPage, PenPage,
                                       CameraPage, FixesPage, TuningPage, TestPage, SoftwarePage, AboutPage)}
         self.section_of: dict[str, tuple] = {}          # page key -> its section's page keys
         self.last_page: dict[tuple, str] = {}

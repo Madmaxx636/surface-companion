@@ -7,7 +7,7 @@ Exec=surface-companion
 Icon=surface-companion
 Terminal=false
 Categories=Settings;HardwareSettings;
-Keywords=surface;brightness;performance;battery;pen;touch;camera;sleep;detach;fixes;update;
+Keywords=surface;brightness;performance;memory;ram;watt;battery;pen;touch;camera;sleep;detach;fixes;update;
 Actions=updates;fixes;test;
 StartupNotify=true
 

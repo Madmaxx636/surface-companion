@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Memory page** (Performance, Memory). It shows what's using your memory, and when less than a quarter is free it
+  compresses part of the memory of apps that have sat idle for two minutes. Nothing is closed. On computers with 8 GB
+  or less this is switched on by itself.
+- **A full computer no longer has to freeze.** A new fix installs earlyoom, which closes the biggest program just
+  before that happens. With 8 GB or less it's applied by itself where nothing does this already.
+- **Watt limits for tablet mode,** next to the plugged in and battery ones (now under "Watt and temperature limits"),
+  on computers that can tell they are being used as a tablet.
 - **Secure Boot: the 2 GHz fix and the virtual camera now enrol the key your drivers are really signed with.** Ubuntu
   signs them with its own key, not the one the app had been making, so the driver was refused with "Key was rejected
   by service". Apply the fix again: it asks you to approve the right key on the blue screen.

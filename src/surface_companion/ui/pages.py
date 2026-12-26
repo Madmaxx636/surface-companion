@@ -15,7 +15,7 @@ from ..pkg import community, distro as dist, installmedia, isofetch, usbkit
 from .dialogs import ChangelogDialog, confirm, confirm_risk, notify
 from . import prefs
 from .. import changelog, errorlog, handson as hands, updates
-from ..hw import inputswitch, throttle
+from ..hw import inputswitch, ram, throttle
 from .widgets import (Banner, Card, ChoiceGroup, Collapsible, Pill, Row, SliderRow, Sparkline, Toggle, button, label, separator)
 
 
@@ -414,6 +414,135 @@ class OverviewPage(Page):
             self.attention_list.addWidget(w)
 
 
+# ------------------------------------------------------------------------------------------ memory
+
+class MemoryPage(Page):
+    key, title = "memory", "Memory"
+    subtitle = "What is using it, and keeping room free on computers with little of it."
+
+    def build(self):
+        use = Card("In use now")
+        self.use_text = label("Looking…")
+        self.use_bar = QProgressBar()
+        self.use_bar.setTextVisible(False)
+        self.use_bar.setMaximumHeight(8)
+        self.zram_text = label("", "muted")
+        self.zram_btn = button("Set up compressed memory", "primary", lambda: self._fix("zram-swap"))
+        self.zram_btn.hide()
+        for w in (self.use_text, self.use_bar, self.zram_text, self.zram_btn):
+            use.add(w)
+        self.body.addWidget(use)
+
+        keep = Card("Keep memory free")
+        self.keep = Toggle()
+        self.keep.clicked.connect(self._keep_clicked)
+        keep.add(Row("Make room when it runs low",
+                     "Compresses part of the memory of apps that have been idle, so the one you're using keeps its own. "
+                     "Nothing is closed; an app you come back to may take a moment.", self.keep))
+        self.now_btn = button("Compress idle apps now", on_click=self._compress)
+        keep.add(self.now_btn)
+        self.keep_text = label("", "muted")
+        keep.add(self.keep_text)
+        self.body.addWidget(keep)
+
+        top = Card("Using the most")
+        self.app_rows = []
+        for _ in range(6):
+            row = QWidget()
+            lay = QHBoxLayout(row)
+            lay.setContentsMargins(0, 0, 0, 0)
+            name, detail = label("", wrap=False), label("", "muted", wrap=False)
+            lay.addWidget(name)
+            lay.addStretch(1)
+            lay.addWidget(detail)
+            row.hide()
+            top.add(row)
+            self.app_rows.append((row, name, detail))
+        self.body.addWidget(top)
+
+        full = Card("If memory does run out")
+        self.guard_text = label("")
+        self.guard_btn = button("Turn on protection", on_click=lambda: self._fix("oom-guard"))
+        self.guard_btn.hide()
+        full.add(self.guard_text)
+        full.add(self.guard_btn)
+        self.body.addWidget(full)
+        self.timer = QTimer(self, interval=3000)
+        self.timer.timeout.connect(self._poll)
+
+    def on_show(self):
+        self._poll()
+        self.timer.start()
+
+    def _poll(self):
+        if self.win.stack.currentWidget() is not self:
+            self.timer.stop()
+            return
+        if self.isVisible():                        # not while the window is away in the tray
+            self.b.call("get_ram", ok=self._got, err=lambda m: None)
+
+    def _got(self, s: dict):
+        total, free = s["total"], s["available"]
+        slowed = " Programs are waiting for memory right now." if (s["pressure"] or 0) >= 10 else ""
+        self.use_text.setText(f"{ram.size(total - free)} of {ram.size(total)} in use, {ram.size(free)} free for "
+                              f"programs.{slowed}")
+        self.use_bar.setValue(round((total - free) * 100 / total) if total else 0)
+        z = s["zram"]
+        self.zram_btn.setVisible(not z)
+        if not z:
+            self.zram_text.setText("Compressed memory isn't set up. On a computer with little memory it is the biggest "
+                                   "single help.")
+        elif z["stored"] > ram.MiB:
+            self.zram_text.setText(f"Compressed memory is holding {ram.size(z['stored'])} in {ram.size(z['takes'])}.")
+        else:
+            self.zram_text.setText("Compressed memory is set up and not needed yet.")
+        ready = bool(s["can"] and z)
+        self.keep.setChecked(bool(s["on"]))
+        self.keep.setEnabled(ready)
+        self.now_btn.setEnabled(ready)
+        last = s["last"]
+        if not s["can"]:
+            text = "This needs Linux 5.19 or newer."
+        elif not z:
+            text = "Needs compressed memory first."
+        elif last:
+            text = (f"Last compressed at {time.strftime('%H:%M', time.localtime(last['when']))}: "
+                    f"{ram.size(last['moved'])} from {', '.join(last['apps'])}.")
+        else:
+            text = "Acts when less than a quarter of the memory is free."
+        self.keep_text.setText(text)
+        for i, (row, name, detail) in enumerate(self.app_rows):
+            a = s["apps"][i] if i < len(s["apps"]) else None
+            row.setVisible(bool(a))
+            if a:
+                bits = [ram.size(a["memory"])]
+                if a["compressed"] > ram.MiB:
+                    bits.append(f"{ram.size(a['compressed'])} more compressed")
+                if a["idle"] is not None and a["idle"] >= 60:
+                    bits.append(f"idle {a['idle'] // 60} min")
+                name.setText(a["name"])
+                detail.setText(" · ".join(bits))
+        guard = s["guard"]
+        self.guard_btn.setVisible(not guard)
+        self.guard_text.setText(f"Protected: {guard} closes the biggest program before the computer would freeze."
+                                if guard else "Not protected: if memory fills up completely the computer can freeze. "
+                                              "Protection closes the biggest program first.")
+
+    def _keep_clicked(self, on):
+        self.b.call("set_ram_manager", {"on": on}, ok=lambda _: self._poll(),
+                    err=lambda m: (self.win.toast(m), self._poll()))
+
+    def _compress(self):
+        self.win.run_job("Compressing idle apps", "compress_ram", {}, lambda ok, msg: self._poll())
+
+    def _fix(self, fix_id: str):
+        fix = fixes_mod.get(fix_id)
+        if confirm(self, fix.title, fix.summary,
+                   "This changes system files. You'll be asked for your password. You can undo it on the Fixes page.",
+                   "Apply"):
+            self.win.run_job(fix.title, "apply_fix", {"id": fix_id}, lambda ok, msg: self._poll())
+
+
 # ------------------------------------------------------------------------------------------ display
 
 class DisplayPage(Page):
@@ -514,11 +643,12 @@ class PerformancePage(Page):
         self.auto_card.hide()
         self.body.addWidget(self.auto_card)
         self.body.addWidget(self.unavailable)
-        self.limits_card = Card("Thermal limits")
-        self.limits_card.add(label("Run cooler and quieter by lowering the CPU's limits, or let it boost harder and longer. "
-                                   "The throttle temperature never goes above what the firmware set; the power limits and "
-                                   "the boost time (how long it may run above the sustained limit) can, only if you "
-                                   "allow it below.", "muted"))
+        self.limits_card = Card("Watt and temperature limits")
+        self.limits_card.add(label("How many watts the CPU may use and how hot it may run, set separately for the charger, "
+                                   "the battery and, on a computer that can tell, tablet mode. Lower is cooler, quieter "
+                                   "and longer on battery. The throttle temperature never goes above what the firmware "
+                                   "set; the watts and the boost time (how long it may run above the sustained limit) "
+                                   "can, only if you allow it below.", "muted"))
         self.lim_source = QComboBox()
         self.lim_source.addItem("Plugged in", "ac")
         self.lim_source.addItem("On battery", "battery")
@@ -584,6 +714,8 @@ class PerformancePage(Page):
         if not s.get("supported"):
             return
         if first:
+            if s.get("tablet") is not None:
+                self.lim_source.addItem("Tablet mode", "tablet")
             self.lim_source.setCurrentIndex(max(0, self.lim_source.findData(s["source"])))
         self._show_limits()
 
@@ -592,9 +724,12 @@ class PerformancePage(Page):
         if not s or not s.get("supported"):
             return
         src = self.lim_source.currentData()
-        top, v = s["factory"], s["values"][src]
-        self.lim_preset.setCurrentIndex(max(0, self.lim_preset.findData(s["settings"][src]["preset"])))
         setting = s["settings"][src]
+        follows = src == "tablet" and setting["preset"] == "default"       # no limits of its own: the power source's
+        self.lim_preset.setItemText(self.lim_preset.findData("default"),
+                                    "Same as plugged in / on battery" if src == "tablet" else throttle.PRESETS["default"])
+        top, v = s["factory"], s["values"][s["power_source"] if follows else src]
+        self.lim_preset.setCurrentIndex(max(0, self.lim_preset.findData(setting["preset"])))
         raising = setting["preset"] == "max" or (setting["preset"] == "custom" and bool(setting.get("raise")))
         ceil = s.get("ceiling") or {}
         for key, sl in self.lim_sliders.items():

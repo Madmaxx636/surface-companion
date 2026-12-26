@@ -143,6 +143,10 @@ class Daemon:
         if self._ticks % 2 == 0:
             try:
                 throttle.hold_temperature()
+                source = throttle.current_source()
+                if source != getattr(self, "_source", source):     # plugged in, unplugged, or folded into a tablet
+                    throttle.apply()
+                self._source = source
             except Exception as e:  # noqa: BLE001 - never take the service down
                 sys.stderr.write(f"temperature hold: {e}\n")
                 errorlog.record("daemon: temperature hold", exc=e, level="warning")
@@ -156,6 +160,10 @@ class Daemon:
     def _tick(self):
         self._hold_thermal_limits()
         self.settings.tick_all()          # automatic profile and keyboard backlight timeout; no-ops unless enabled
+        try:
+            self.settings.ram.tick()      # keeps memory free: here only, so nothing but the service ever does it
+        except Exception as e:  # noqa: BLE001 - never take the service down
+            errorlog.record("daemon: memory", exc=e, level="warning")
         return True
 
     def _autofix(self, reason: str) -> bool:

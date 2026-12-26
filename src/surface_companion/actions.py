@@ -19,7 +19,7 @@ from . import actionlog, automation, device, diag, fixes, powermodes, profiles, 
 from .fixes import auto as autofix, baseset, virtualcam
 from .fixes.base import Ctx, WaitingForUser, is_managed, run_fix
 from . import __version__, errorlog, kernels, passwordless, updates
-from .hw import throttle
+from .hw import ram, throttle
 from .hw import battery, book, camera, clocks, cores, display, gpu, pen, perf, sensors, sleep, sleeptest, thermal
 from .hw import touchpad
 from .pkg import community, distro as dist, media, nvidia, planner
@@ -321,6 +321,7 @@ def stop_click_test(a: dict) -> dict:
 def build(settings: Settings) -> dict[str, Action]:
     auto = settings.auto = automation.AutoProfile(settings)
     kbd = settings.kbd = automation.KbdTimeout(settings)
+    keeper = settings.ram = ram.Keeper(settings)
     def persist(key, fn, on_system=None):
         """Apply a setting and remember it. The value "system" instead hands control back: the app stops
         overriding it (and stops re-applying it after resume), optionally resetting it first."""
@@ -743,6 +744,9 @@ def build(settings: Settings) -> dict[str, Action]:
         "get_password_prompts": Action(POLKIT_READ, get_password_prompts),
         "set_password_prompts": Action(POLKIT_ADMIN, set_password_prompts),
         "get_autofix": Action(POLKIT_READ, get_autofix),
+        "get_ram": Action(POLKIT_READ, lambda a: keeper.state()),
+        "set_ram_manager": Action(POLKIT_CONTROL, lambda a: settings.set("ram_manager", bool(a["on"]))),
+        "compress_ram": Action(POLKIT_CONTROL, lambda a, log: ram.compress_now(log), job=True),
         "get_throttle": Action(POLKIT_READ, lambda a: throttle.state()),
         "set_throttle": Action(POLKIT_CONTROL, lambda a: throttle.configure(a["source"], a["setting"])),
         "get_updates": Action(POLKIT_READ, lambda a: updates.load()),

@@ -61,6 +61,21 @@ def _attached(code: int) -> bool | None:
     return False if code == BASE_DETACHED else None
 
 
+def device_mode() -> str | None:
+    """"laptop", "tablet" or "studio" from the detach system, and nothing else: cheap enough to ask every second or two,
+    and it leaves the discrete GPU alone."""
+    if not sysfs.p(DTX).exists():
+        return None
+    try:
+        fd = _open(os.O_RDONLY)
+        try:
+            return _MODES.get(_read_u16(fd, GET_DEVICE_MODE))
+        finally:
+            os.close(fd)
+    except OSError:
+        return None
+
+
 def state() -> dict:
     if not sysfs.p(DTX).exists():
         return {"dtx": False, "dgpu": dgpu()}

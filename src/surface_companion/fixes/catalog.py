@@ -1087,6 +1087,13 @@ def build() -> list[Fix]:
             "Memory", "https://github.com/systemd/zram-generator", "recommended",
             applies=lambda c: surface(c) and memory.zram_applies(c),
             detect=memory.zram_detect, apply=memory.zram_apply, revert=memory.zram_revert, note=memory.zram_note),
+        Fix("oom-guard", "Don't freeze when memory is full",
+            "Installs and switches on earlyoom. When memory and compressed memory are both nearly full it closes the "
+            "program using the most, instead of the whole computer locking up. Left alone where earlyoom or "
+            "systemd-oomd already does this.",
+            "Memory", "https://github.com/rfjakob/earlyoom", "optional",
+            applies=lambda c: surface(c) and memory.guard_applies(c), recommend=lambda c: memory.ram_bytes() < 9 * memory.GiB,
+            detect=memory.guard_detect, apply=memory.guard_apply, revert=memory.guard_revert, note=memory.guard_note),
         Fix("hibernate-swap", "Set up hibernation",
             "Creates a swap file as large as RAM, adds resume= and resume_offset= to the kernel command line and "
             "makes the initramfs resume from it, so Hibernate works. Useful where sleep drains the battery (for "
