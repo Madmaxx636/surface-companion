@@ -21,7 +21,10 @@ Two ways in, because kernel lockdown (Secure Boot) forbids writing MSRs from use
 """
 from __future__ import annotations
 
+import re
+
 from .. import sysfs
+from ..pkg.distro import parse_os_release
 from . import bootloader
 from .base import Ctx, Fix, Log, WaitingForUser, is_managed, remove_managed, sh, write_managed
 
@@ -451,10 +454,12 @@ CLEAN="make -C /lib/modules/${{kernelver}}/build M=${{dkms_tree}}/${{PACKAGE_NAM
 AUTOINSTALL="yes"
 """
 
-# Where a signing key might be, as (private key, certificate). Debian and Ubuntu's DKMS, Ubuntu's shim, Fedora's akmods.
-SIGNING_KEYS = (("/var/lib/dkms/mok.key", "/var/lib/dkms/mok.pub"),
-                ("/var/lib/shim-signed/mok/MOK.priv", "/var/lib/shim-signed/mok/MOK.der"),
-                ("/etc/pki/akmods/private/private_key.priv", "/etc/pki/akmods/certs/public_key.der"))
+# The key DKMS signs modules with, as (private key, certificate). Ubuntu points DKMS at the key its own Secure Boot
+# tools keep; elsewhere DKMS keeps its own. Fedora's akmods, which is not DKMS, has a third.
+DKMS_KEY = ("/var/lib/dkms/mok.key", "/var/lib/dkms/mok.pub")
+UBUNTU_KEY = ("/var/lib/shim-signed/mok/MOK.priv", "/var/lib/shim-signed/mok/MOK.der")
+AKMODS_KEY = ("/etc/pki/akmods/private/private_key.priv", "/etc/pki/akmods/certs/public_key.der")
+DKMS_CONFIGS = ("/etc/dkms/framework.conf", "/etc/dkms/framework.conf.d/*.conf")
 
 
 def _mod_files() -> list[str]:
@@ -469,14 +474,36 @@ def _mod_applies(c: Ctx) -> bool:
     return affected(c) and (bool(blocked()) or _mod_detect(c) == "applied")
 
 
+def dkms_key() -> tuple[str, str]:
+    """(private key, certificate) DKMS signs with here: what its settings say, else the usual one for this system."""
+    release = parse_os_release(sysfs.read("/etc/os-release", "") or "")
+    ubuntu = release.get("ID") == "ubuntu" or release.get("ID_LIKE", "").startswith("ubuntu")
+    priv, cert = UBUNTU_KEY if ubuntu else DKMS_KEY
+    for pattern in DKMS_CONFIGS:
+        for path in sysfs.glob(pattern):
+            for name, value in re.findall(r"""^\s*(mok_signing_key|mok_certificate)=["']?([^"'\s#]+)""",
+                                          sysfs.read(path, "") or "", re.M):
+                if "$" not in value:
+                    priv, cert = (value, cert) if name == "mok_signing_key" else (priv, value)
+    return priv, cert
+
+
+def key_state(cert: str) -> str:
+    """"enrolled" if the firmware trusts this certificate, "queued" if it asks at the next restart, else ""."""
+    if not sysfs.p(cert).exists():
+        return ""
+    r = sysfs.run(["mokutil", "--test-key", cert])
+    said = (r.stdout or "") + (r.stderr or "")
+    if "already enrolled" in said:
+        return "enrolled"
+    return "queued" if "in the enrollment request" in said else ""
+
+
 def enrolled_key() -> tuple[str, str] | None:
-    """(private key, certificate) of a signing key that exists and is enrolled in the firmware's key list."""
-    for priv, cert in SIGNING_KEYS:
-        if sysfs.p(priv).exists() and sysfs.p(cert).exists():
-            r = sysfs.run(["mokutil", "--test-key", cert])
-            if "already enrolled" in (r.stdout or "") + (r.stderr or ""):
-                return priv, cert
-    return None
+    """The key DKMS signs with, if it exists and is enrolled. Another enrolled key is no use: the kernel loads a
+    module only when it trusts whoever signed that module."""
+    priv, cert = dkms_key()
+    return (priv, cert) if sysfs.p(priv).exists() and key_state(cert) == "enrolled" else None
 
 
 def _live_limit() -> int | None:
@@ -493,60 +520,81 @@ def _mod_note(c: Ctx) -> str:
            "module (DKMS) that does the write itself. It must be signed with a key you have enrolled, the same kind "
            "of key the NVIDIA driver needs. Or turn Secure Boot off and use the plain option. " + SB_OFF_HOW]
     if not enrolled_key():
-        out.append("No enrolled signing key was found yet. Applying this makes one and asks you to restart once and "
-                   f"approve it on the blue key screen (password {KEY_PASSWORD}); then apply it again."
-                   + (" The key is waiting for that restart now." if _key_queued() else ""))
+        out.append("No enrolled signing key was found yet. Applying this gets one ready and asks you to restart once "
+                   f"and approve it on the blue key screen (password {KEY_PASSWORD}); then apply it again."
+                   + (" The key is waiting for that restart now." if key_state(dkms_key()[1]) == "queued" else ""))
     return " ".join(out)
 
 
-KEY_PRIV, KEY_CERT = "/var/lib/dkms/mok.key", "/var/lib/dkms/mok.pub"     # where DKMS looks for its signing key
 KEY_PASSWORD = "surface"                  # typed once in the blue key-enrolment screen; the same one linux-surface uses
 KEY_NAME = "Surface Companion module signing"
 KEY_HASH = "/var/lib/surface-companion/mok-password-hash"
 
 
-def _key_queued() -> bool:
-    """True when our key is waiting to be enrolled at the next restart."""
-    return KEY_NAME in (sysfs.run(["mokutil", "--list-new"]).stdout or "") or \
-        "Surface Companion" in (sysfs.run(["mokutil", "--list-new"]).stdout or "")
+def _queue_key(cert: str, log: Log) -> None:
+    """Have the firmware ask about this certificate at the next restart."""
+    if key_state(cert) == "queued":
+        log("the key is already waiting to be enrolled")
+        return
+    made = sysfs.run(["mokutil", f"--generate-hash={KEY_PASSWORD}"])
+    if made.returncode or not (made.stdout or "").strip():
+        raise RuntimeError("Couldn't prepare the key password: " + ((made.stderr or "").strip() or "no output"))
+    sysfs.p(KEY_HASH).parent.mkdir(parents=True, exist_ok=True)
+    sysfs.p(KEY_HASH).write_text(made.stdout.strip() + "\n")
+    sysfs.p(KEY_HASH).chmod(0o600)
+    sh(["mokutil", "--import", cert, "--hash-file", KEY_HASH], log)
+    sysfs.p(KEY_HASH).unlink(missing_ok=True)
 
 
 def prepare_signing_key(ctx: Ctx, log: Log) -> None:
-    """Make a module signing key where DKMS looks for one and queue it for enrolment. It only takes effect after a
-    restart and one visit to the firmware's blue key screen, so this ends by telling the person exactly that."""
+    """Make the key DKMS signs with, if there isn't one yet, and queue it for enrolment. It only takes effect after a
+    restart and one visit to the firmware's blue key screen, so callers then tell the person exactly that."""
+    priv, cert = dkms_key()
     if not _tool("mokutil"):
         log("mokutil is missing; installing it")
         _install(ctx, {"debian": ["mokutil"], "fedora": ["mokutil"], "arch": ["mokutil"]}, log)
-    if not _tool("openssl"):
-        _install(ctx, {"debian": ["openssl"], "fedora": ["openssl"], "arch": ["openssl"]}, log)
-    if not (sysfs.p(KEY_PRIV).exists() and sysfs.p(KEY_CERT).exists()):
-        sysfs.p(KEY_PRIV).parent.mkdir(parents=True, exist_ok=True)
-        sh(["openssl", "req", "-new", "-x509", "-newkey", "rsa:2048", "-keyout", KEY_PRIV, "-outform", "DER",
-            "-out", KEY_CERT, "-nodes", "-days", "36500", "-subj", f"/CN={KEY_NAME}/"], log)
-        sysfs.p(KEY_PRIV).chmod(0o600)
-        log(f"made a module signing key in {KEY_PRIV}")
-    if _key_queued():
-        log("the key is already waiting to be enrolled")
-    else:
-        made = sysfs.run(["mokutil", f"--generate-hash={KEY_PASSWORD}"])
-        if made.returncode or not (made.stdout or "").strip():
-            raise RuntimeError("Couldn't prepare the key password: " + ((made.stderr or "").strip() or "no output"))
-        sysfs.p(KEY_HASH).parent.mkdir(parents=True, exist_ok=True)
-        sysfs.p(KEY_HASH).write_text(made.stdout.strip() + "\n")
-        sysfs.p(KEY_HASH).chmod(0o600)
-        sh(["mokutil", "--import", KEY_CERT, "--hash-file", KEY_HASH], log)
-        sysfs.p(KEY_HASH).unlink(missing_ok=True)
+    if not (sysfs.p(priv).exists() and sysfs.p(cert).exists()):
+        if (priv, cert) == UBUNTU_KEY and _tool("update-secureboot-policy"):
+            sh(["update-secureboot-policy", "--new-key"], log)     # Ubuntu's own recipe: a key good for modules only
+        if not (sysfs.p(priv).exists() and sysfs.p(cert).exists()):
+            if not _tool("openssl"):
+                _install(ctx, {"debian": ["openssl"], "fedora": ["openssl"], "arch": ["openssl"]}, log)
+            sysfs.p(priv).parent.mkdir(parents=True, exist_ok=True)
+            sh(["openssl", "req", "-new", "-x509", "-newkey", "rsa:2048", "-keyout", priv, "-outform", "DER",
+                "-out", cert, "-nodes", "-days", "36500", "-subj", f"/CN={KEY_NAME}/"], log)
+            sysfs.p(priv).chmod(0o600)
+        log(f"made a module signing key in {priv}")
+    _queue_key(cert, log)
+
+
+def listen(said: list[str], log: Log) -> Log:
+    """A log that also keeps the lines, for reading back what a command reported."""
+    def both(line: str) -> None:
+        said.append(line)
+        log(line)
+    return both
+
+
+def require_trusted_signer(said: list[str], log: Log) -> None:
+    """After a DKMS build, with Secure Boot on: the certificate DKMS says it signed with has to be enrolled, so queue
+    it if it isn't. DKMS's own word counts for more than dkms_key(), which is a prediction."""
+    certs = [m.group(1) for line in said if (m := re.search(r"Public certificate \(MOK\):\s*(\S+)", line))]
+    if certs and key_state(certs[-1]) != "enrolled":
+        _queue_key(certs[-1], log)
+        raise WaitingForUser(NEEDS_RESTART)
 
 
 APPLY_AGAIN = " After that restart finishes, apply this fix again."    # setup does this itself, and leaves it out
 NEEDS_RESTART = ("One restart is needed first, because Secure Boot only trusts a module signed with a key you "
-                 "approve at start-up. The key is ready. Restart; a blue screen (“Perform MOK management”) appears: "
-                 f"choose Enroll MOK, then Continue, then Yes, and type the password {KEY_PASSWORD}.") + APPLY_AGAIN
+                 "approve at start-up. The key is ready. Restart; a blue screen (“Perform MOK management”) appears and "
+                 "waits only a few seconds, so press a key: choose Enroll MOK, then Continue, then Yes, and type the "
+                 f"password {KEY_PASSWORD} (or the one you chose, if a driver installer asked you for one).") + APPLY_AGAIN
 
 
 def _mod_apply(ctx: Ctx, log: Log) -> None:
     watts = watts_from(ctx.options)
-    if blocked() and not enrolled_key():
+    secure = bool(blocked())
+    if secure and not enrolled_key():
         prepare_signing_key(ctx, log)
         raise WaitingForUser(NEEDS_RESTART)
     if not _tool("dkms"):
@@ -567,11 +615,14 @@ def _mod_apply(ctx: Ctx, log: Log) -> None:
     try:
         if f"{DKMS_NAME}/{DKMS_VERSION}" not in (sysfs.run(["dkms", "status"]).stdout or ""):
             sh(["dkms", "add", "-m", DKMS_NAME, "-v", DKMS_VERSION], log)
-        sh(["dkms", "install", "-m", DKMS_NAME, "-v", DKMS_VERSION], log, 900)
+        said: list[str] = []
+        sh(["dkms", "install", "-m", DKMS_NAME, "-v", DKMS_VERSION], listen(said, log), 900)
+        if secure:
+            require_trusted_signer(said, log)
         write_managed(MOD_OPTIONS, f"options {MOD_NAME} current_limit={watts * UNITS_PER_WATT}\n")
         write_managed(MOD_LOAD, f"{MOD_NAME}\n")
         sysfs.run(["modprobe", "-r", MOD_NAME], timeout=30)       # a copy loaded with other settings
-        sh(["modprobe", MOD_NAME], log)
+        _load(secure, log)
         orig = sysfs.read_int(f"{MOD_PARAMS}/original_value")
         if orig is not None:
             _save_original(orig, log)
@@ -579,6 +630,17 @@ def _mod_apply(ctx: Ctx, log: Log) -> None:
     except Exception:
         _mod_cleanup(log)
         raise
+
+
+def _load(secure: bool, log: Log) -> None:
+    try:
+        sh(["modprobe", MOD_NAME], log)
+    except RuntimeError as e:
+        if not (secure and "Key was rejected" in str(e)):
+            raise
+        signer = (sysfs.run(["modinfo", "-F", "signer", MOD_NAME]).stdout or "").strip()
+        raise RuntimeError(f"Secure Boot refused the driver, signed by “{signer or 'nobody'}”, although the signing key "
+                           "looked enrolled. Restart and apply this again; if it still fails, send the log.") from e
 
 
 def _mod_cleanup(log: Log) -> None:

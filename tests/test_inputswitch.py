@@ -1,5 +1,6 @@
 """A built-in keyboard or touchpad that KDE has switched off: found, reported and switched back on."""
 import subprocess
+import time
 
 import pytest
 
@@ -139,7 +140,9 @@ def test_the_window_says_so_once_and_offers_the_button_in_both_places(kwin, monk
     assert test.results["input"]["status"] == "fail"
 
     w.turn_inputs_on()
-    _pump(app, 0.5)
+    end = time.monotonic() + 10         # the answer comes back from a worker thread: late in a full run it takes a while
+    while "Turn it on" in buttons(home) and time.monotonic() < end:
+        _pump(app, 0.1)
     assert kwin.state["event3"][2] and "Turn it on" not in buttons(home) and buttons(row) == []
     assert test.results["input"]["status"] == "ok"
 

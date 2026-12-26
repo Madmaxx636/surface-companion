@@ -105,19 +105,22 @@ def _install_package(ctx: Ctx, log: Log) -> None:
                            "this fix again.")
 
 
-def _rebuild_signed(log: Log) -> None:
+def _rebuild_signed(log: Log) -> list[str]:
     """Rebuild every v4l2loopback DKMS build so it is signed with the key DKMS now has (it was built before there
-    was one, or with a key that was never enrolled)."""
+    was one, or with a key that was never enrolled). Returns what DKMS said, which names the key it used."""
+    from .pl4 import listen
+    said: list[str] = []
     status = sysfs.run(["dkms", "status"]).stdout or ""
     done = False
     for line in status.splitlines():
         if line.lower().startswith("v4l2loopback"):
             name, _, ver = line.split(",")[0].partition("/")
             if name and ver:
-                sh(["dkms", "install", "-m", name, "-v", ver, "--force"], log, 900)
+                sh(["dkms", "install", "-m", name, "-v", ver, "--force"], listen(said, log), 900)
                 done = True
     if not done:
         log("no v4l2loopback DKMS build was found to rebuild")
+    return said
 
 
 def _ensure_module(ctx: Ctx, log: Log) -> None:
@@ -128,8 +131,10 @@ def _ensure_module(ctx: Ctx, log: Log) -> None:
         from . import pl4
         if _loads():
             return
-        if not pl4.enrolled_key():
-            # DKMS signs what it builds with this key, but only a key the firmware has been told to trust counts
+        # Fedora builds this with akmods, which signs with its own key; the others build it with DKMS
+        akmods = ctx.distro.family == "fedora" and pl4.key_state(pl4.AKMODS_KEY[1]) == "enrolled"
+        if not (akmods or pl4.enrolled_key()):
+            # the key that signs the build counts, and only once the firmware has been told to trust it
             pl4.prepare_signing_key(ctx, log)
             raise WaitingForUser(pl4.NEEDS_RESTART)
         log("Secure Boot is on and your signing key is enrolled: building v4l2loopback signed with it")
@@ -138,10 +143,10 @@ def _ensure_module(ctx: Ctx, log: Log) -> None:
     if not module_available():
         _install_package(ctx, log)
     if secure:
-        _rebuild_signed(log)
+        pl4.require_trusted_signer(_rebuild_signed(log), log)
         if not _loads():
-            raise RuntimeError("v4l2loopback is built and signed, but the kernel still refuses to load it. Check that "
-                               "the enrolled key is the one DKMS signs with (/var/lib/dkms/mok.key), then restart.")
+            raise RuntimeError("v4l2loopback is built, but the kernel still refuses to load it with Secure Boot on. "
+                               "Restart and apply this again; if it still won't load, send the log.")
     elif not module_available():
         raise RuntimeError("v4l2loopback was installed but no module was built for the running kernel. Install the "
                            "headers for this kernel and apply again.")

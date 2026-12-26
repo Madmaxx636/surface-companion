@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Secure Boot: the 2 GHz fix and the virtual camera now enrol the key your drivers are really signed with.** Ubuntu
+  signs them with its own key, not the one the app had been making, so the driver was refused with "Key was rejected
+  by service". Apply the fix again: it asks you to approve the right key on the blue screen.
 - **Surface Book: the screen stays locked while a program has the NVIDIA GPU open,** drawing with it or not, because
   pulling the screen then leaves the GPU missing until a restart. The protection for the hardware button is now
   recommended on every Surface Book, so it is switched on by itself, and it says which program is in the way. "Detach

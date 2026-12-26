@@ -31,6 +31,9 @@ class Machine:
     def __init__(self, root, reg=FIRMWARE, sb="disabled", tools=True, enrolled=False):
         self.root, self.reg, self.sb, self.tools, self.enrolled = root, reg, sb, tools, enrolled
         self.queued = False
+        self.ubuntu_tool = False        # update-secureboot-policy is installed
+        self.signs_with = None          # the certificate DKMS says it signed with
+        self.rejects = False            # the kernel refuses the built module
         self.calls: list[list[str]] = []
         self.writes: list[int] = []
 
@@ -43,11 +46,18 @@ class Machine:
             return out("[key 1]\nSubject: CN=Surface Companion module signing\n" if self.queued else "MokListRT is empty\n")
         if a and a[0] == "mokutil" and a[1].startswith("--generate-hash"):
             return out("$6$salt$hashvalue\n")
-        if a[:2] == ["mokutil", "--test-key"]:
-            return out("already enrolled\n" if self.enrolled else "not enrolled\n")
+        if a[:2] == ["mokutil", "--test-key"]:        # enrolled: True for every key, or the certificates that are
+            if self.enrolled is True or a[2] in (self.enrolled or ()):
+                return out(f"{a[2]} is already enrolled\n")
+            if self.queued:
+                return out(f"{a[2]} is already in the enrollment request\n")
+            return out(f"{a[2]} is not enrolled\n")
+        if a[:3] == ["modinfo", "-F", "signer"]:
+            return out("DKMS module signing key\n")
         if a[:2] == ["sh", "-c"] and "command -v" in a[2]:
             name = a[2].split()[-1]
-            have = name in ("mokutil", "modprobe", "openssl") or (name in ("rdmsr", "wrmsr", "dkms") and self.tools)
+            have = name in ("mokutil", "modprobe", "openssl") or (name in ("rdmsr", "wrmsr", "dkms") and self.tools) \
+                or (name == "update-secureboot-policy" and self.ubuntu_tool)
             return out(f"/usr/sbin/{name}\n" if have else "", 0 if have else 1)
         if a and a[0].endswith("rdmsr"):
             return out(f"{self.reg:x}\n")
@@ -74,7 +84,15 @@ class Machine:
         if a and a[0] == "openssl":                         # makes the key and the certificate it was asked for
             put(self.root, a[a.index("-keyout") + 1], "key")
             put(self.root, a[a.index("-out") + 1], "cert")
+        if a[:2] == ["update-secureboot-policy", "--new-key"]:
+            for path in pl4.UBUNTU_KEY:
+                put(self.root, path, "ubuntu key")
+        if a[:2] == ["dkms", "install"] and self.signs_with:
+            log(f"Signing module /var/lib/dkms/surface-companion-pl4/1.0\nPublic certificate (MOK): {self.signs_with}")
         if a[:1] == ["modprobe"] and len(a) > 1 and a[1] == pl4.MOD_NAME:     # the module loads and reports itself
+            if self.rejects:
+                raise RuntimeError("modprobe failed (1): modprobe: ERROR: could not insert 'surface_pl4': "
+                                   "Key was rejected by service")
             limit = int(sysfs.read(pl4.MOD_OPTIONS).split("current_limit=")[1])
             put(self.root, f"{pl4.MOD_PARAMS}/current_limit", str(limit))
             put(self.root, f"{pl4.MOD_PARAMS}/original_value", str(self.reg & pl4.FIELD_MASK))
@@ -353,9 +371,9 @@ def test_without_any_key_one_is_made_and_queued_for_the_blue_screen(root, m):
     with pytest.raises(RuntimeError, match="Enroll MOK.*password surface"):
         pl4._mod_apply(ctx(), silent)
     made = [c for c in m.calls if c[0] == "openssl"]
-    assert made and pl4.KEY_PRIV in made[0] and pl4.KEY_CERT in made[0]
+    assert made and pl4.DKMS_KEY[0] in made[0] and pl4.DKMS_KEY[1] in made[0]
     imp = [c for c in m.calls if c[:2] == ["mokutil", "--import"]]
-    assert imp == [["mokutil", "--import", pl4.KEY_CERT, "--hash-file", pl4.KEY_HASH]]
+    assert imp == [["mokutil", "--import", pl4.DKMS_KEY[1], "--hash-file", pl4.KEY_HASH]]
     assert not (root / "var/lib/surface-companion/mok-password-hash").exists()        # the hash isn't kept around
     assert not [c for c in m.calls if c[0] == "dkms"]
 
@@ -368,6 +386,64 @@ def test_a_key_already_waiting_for_enrolment_is_not_queued_twice(root, m):
         pl4._mod_apply(ctx(), silent)
     assert not [c for c in m.calls if c[:2] == ["mokutil", "--import"]] and not [c for c in m.calls if c[0] == "openssl"]
     assert "waiting for that restart" in rows(ctx())["pl4-current-limit-module"]["note"]
+
+
+UBUNTU = 'ID=ubuntu\nID_LIKE=debian\nVERSION_ID="26.04"\n'
+
+
+def test_on_ubuntu_another_enrolled_key_is_no_use_so_ubuntus_own_is_queued(root, m):
+    """What a Surface Book 2 hit: the app's own key was enrolled, DKMS signed with Ubuntu's, "Key was rejected"."""
+    from surface_companion.fixes.base import run_fix
+    put(root, "/etc/os-release", UBUNTU)
+    for path in (*pl4.DKMS_KEY, *pl4.UBUNTU_KEY):
+        put(root, path, "k")
+    (root / "lib/modules/7.3.6-1-surface/build").mkdir(parents=True)
+    m.sb, m.enrolled = "enabled", {pl4.DKMS_KEY[1]}
+    assert pl4.enrolled_key() is None
+    with pytest.raises(RuntimeError, match="Enroll MOK"):
+        pl4._mod_apply(ctx(), silent)
+    assert [c[2] for c in m.calls if c[:2] == ["mokutil", "--import"]] == [pl4.UBUNTU_KEY[1]]
+    assert not [c for c in m.calls if c[0] in ("openssl", "dkms", "modprobe")]
+    m.enrolled.add(pl4.UBUNTU_KEY[1])                                    # the blue screen, then apply again
+    run_fix(fixes.get("pl4-current-limit-module"), ctx(), silent)
+    assert ["modprobe", "surface_pl4"] in m.calls
+
+
+def test_on_ubuntu_a_missing_key_is_made_by_ubuntus_own_tool(root, m):
+    put(root, "/etc/os-release", UBUNTU)
+    m.sb, m.ubuntu_tool = "enabled", True
+    with pytest.raises(RuntimeError, match="One restart is needed"):
+        pl4._mod_apply(ctx(), silent)
+    assert ["update-secureboot-policy", "--new-key"] in m.calls and not [c for c in m.calls if c[0] == "openssl"]
+    assert [c[2] for c in m.calls if c[:2] == ["mokutil", "--import"]] == [pl4.UBUNTU_KEY[1]]
+
+
+def test_dkms_settings_decide_the_key(root, m):
+    put(root, "/etc/os-release", UBUNTU)
+    assert pl4.dkms_key() == pl4.UBUNTU_KEY
+    put(root, "/etc/dkms/framework.conf", "# mok_signing_key=\"/not/this\"\nmok_signing_key=\"/k/private\"\n")
+    put(root, "/etc/dkms/framework.conf.d/own.conf", "mok_certificate='/k/cert.der'  # mine\n")
+    assert pl4.dkms_key() == ("/k/private", "/k/cert.der")
+    put(root, "/etc/dkms/framework.conf.d/own.conf", "mok_certificate=/k/${kernelver}.der\n")
+    assert pl4.dkms_key() == ("/k/private", pl4.UBUNTU_KEY[1])          # can't work that one out: DKMS will say
+
+
+def test_the_key_dkms_says_it_used_has_to_be_enrolled(root, m):
+    with_key(root, m)
+    put(root, "/elsewhere/cert.der", "c")
+    m.enrolled, m.signs_with = {pl4.DKMS_KEY[1]}, "/elsewhere/cert.der"
+    with pytest.raises(RuntimeError, match="Enroll MOK"):
+        pl4._mod_apply(ctx(), silent)
+    assert [c[2] for c in m.calls if c[:2] == ["mokutil", "--import"]] == ["/elsewhere/cert.der"]
+    assert ["modprobe", "surface_pl4"] not in m.calls and not (root / "usr/src/surface-companion-pl4-1.0").exists()
+
+
+def test_a_refused_module_says_who_signed_it(root, m):
+    with_key(root, m)
+    m.rejects = True
+    with pytest.raises(RuntimeError, match="Secure Boot refused the driver, signed by .DKMS module signing key"):
+        pl4._mod_apply(ctx(), silent)
+    assert not (root / "usr/src/surface-companion-pl4-1.0").exists()
 
 
 def test_the_module_needs_kernel_headers(root, m):
