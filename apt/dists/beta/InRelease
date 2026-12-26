@@ -1,0 +1,58 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Architectures: all amd64
+Codename: beta
+Components: main
+Date: Sat, 26 Dec 2026 02:32:21 +0000
+Label: Surface Companion
+Origin: surface-companion
+Suite: beta
+MD5Sum:
+ 02e6206fb1b00b6d29f4b61b4188470d             1370 main/binary-all/Packages
+ 7daba4e093ee6485b3cc9b59cd46fdea              877 main/binary-all/Packages.gz
+ 02e6206fb1b00b6d29f4b61b4188470d             1370 main/binary-amd64/Packages
+ 7daba4e093ee6485b3cc9b59cd46fdea              877 main/binary-amd64/Packages.gz
+ a1da9d6f7c7eb56ef74fdc549897f92c             2405 main/dep11/Components-amd64.yml
+ 8677d5f05b16e3553c761bbe6cd40adb              971 main/dep11/Components-amd64.yml.gz
+ 7f1b858c01dd52ad4ff87b9051c39b0b             2408 main/dep11/icons-64x64.tar.gz
+SHA1:
+ b154d9142157abdc283b5eeb37bbcfbf8121e111             1370 main/binary-all/Packages
+ 2b2752d8b7d00a84cbbfd559b08cf0ddfed7d5bd              877 main/binary-all/Packages.gz
+ b154d9142157abdc283b5eeb37bbcfbf8121e111             1370 main/binary-amd64/Packages
+ 2b2752d8b7d00a84cbbfd559b08cf0ddfed7d5bd              877 main/binary-amd64/Packages.gz
+ d172ef79e164a1aee8ce5b2379075aa5445d35e8             2405 main/dep11/Components-amd64.yml
+ 3b1025effd9c186346de080a8a17328628e80c05              971 main/dep11/Components-amd64.yml.gz
+ 13d322f24e5938c0f40d5089c252aefb43c2b520             2408 main/dep11/icons-64x64.tar.gz
+SHA256:
+ e1a76a7b0718c2a373a2d2a72cffe846cc6d82c3c95ab7827cb20bdae2b21437             1370 main/binary-all/Packages
+ 27cff605feab6c9e5b928d67d98900fa805e4fdd0f34abbcf8b98e832effccef              877 main/binary-all/Packages.gz
+ e1a76a7b0718c2a373a2d2a72cffe846cc6d82c3c95ab7827cb20bdae2b21437             1370 main/binary-amd64/Packages
+ 27cff605feab6c9e5b928d67d98900fa805e4fdd0f34abbcf8b98e832effccef              877 main/binary-amd64/Packages.gz
+ 028833dff9864ec2c9a2cd191513481a357d42ff7f1364c702d68efda4adc3d4             2405 main/dep11/Components-amd64.yml
+ 6100dda95d283be444befd966e8a55960bf8a9500a5a3adb9eeb41a4bd0941bb              971 main/dep11/Components-amd64.yml.gz
+ a07c06daa460f43686caa30db30d278155db3b76495867c2ced4a475435d0654             2408 main/dep11/icons-64x64.tar.gz
+SHA512:
+ c34fe287c78eedcb491a3b69749c422a90a50f529f98b7ba12e2a3a3b7bcf4102f01fa09afa8b87ded93bb7578de78259cffd308a9e4b84fab9be32c195de44a             1370 main/binary-all/Packages
+ eb7449b113ed4ba76f3fe4ebd77afa4b4d04faa93f3c71a4480cd6664fdcc45c733be000a2c67118fb441a4facda9a17f0fc06b84ae76e069897d12d3ac9c780              877 main/binary-all/Packages.gz
+ c34fe287c78eedcb491a3b69749c422a90a50f529f98b7ba12e2a3a3b7bcf4102f01fa09afa8b87ded93bb7578de78259cffd308a9e4b84fab9be32c195de44a             1370 main/binary-amd64/Packages
+ eb7449b113ed4ba76f3fe4ebd77afa4b4d04faa93f3c71a4480cd6664fdcc45c733be000a2c67118fb441a4facda9a17f0fc06b84ae76e069897d12d3ac9c780              877 main/binary-amd64/Packages.gz
+ 98f437725654a8f08074b13d37de80386c7afa1f20eb5d0558c8706aa4b65c6e9b0bd74d765e5f3c9b5f6c1c44691781779c8c1f98dad96ec85383a8e1d2c5d8             2405 main/dep11/Components-amd64.yml
+ de28d2fda4a5708729e38e16b6a231f82f60890225955a6e41d6bd8ba0187b4b27966c9899e267482b1e3bc9bf08433fcacb7f880cfd910ecf02d02f41c95d8f              971 main/dep11/Components-amd64.yml.gz
+ b0976e55b75826bf8114756cd35c726d4895f0cd75962a05bbe975be2b55edb7d9068172307ebe214ef1409b5f37b24bcfd1fddefc45e09d1b43ac80967465d2             2408 main/dep11/icons-64x64.tar.gz
+-----BEGIN PGP SIGNATURE-----
+
+iQIzBAEBCgAdFiEEUtu3s2brpmlXQ4jdvNpgTGeoM34FAmsvJzUACgkQvNpgTGeo
+M34DtQ/7BygqJir2b1mm1cm+vsu62w7dKHYTsp2j6iSL5qMYIUwGi+c0LpVhUMRA
+bt720xiS8l+S2S3rS9WHsv6kRNvwhL6MHp8PWHqMXPjq/gx+oTth/8jOJYGPELRd
+Gc7/9D3JqeZtAwgIFdR6LpGrzPt/zft6c0qwFol/Sl35enh+dfoaGyWMpaND9E0m
+HSX3FpyEN9A0dc/xdpKZgEjCeX4IQvLmJTIfTV+Tl3v4zEuCtOKl4GidyEzhw9zl
+2iQV7d9h7ie0Y2SqHTUbczXvlC24YNCAYrA3UqKHYilxsOJl/zKf4HE5xGvPAKJR
+TWkTLzM4jpLYfqIHwpf2GGlqq8yeK2OE2MO+P/VBUAglhPWbWbi5ZMQRZKsPih6V
+p/BedR4Kq0OQh0r+Kp7zPoBBIq83d5VXMg/EsYtUksLzU1Ckwi3wloMD514m3RJk
+tpcdvs4v1A4NpY54LcgneYPfc0tK7YSA7itggDas5Zz0c2JRUNkO3cou+WF2mo5e
+WEm36VUgMlcdzIbK053RD3DRKzpnOAAnGJsBECafzZAkUYkliQ9w+qo+yOfpOLjL
+ZL0Ued5W+9+9bIoFVmx60iTolMWaEIDoRTe20EwWW9a5AsQWj5AlT6e7bRMFuwBc
+lYZcfIJ/dTXWT8dVlbpD6cTYFiAXV7xfuniAQILU1uYUP2Wrjbg=
+=RNYo
+-----END PGP SIGNATURE-----
