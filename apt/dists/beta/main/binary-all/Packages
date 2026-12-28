@@ -1,0 +1,27 @@
+Package: surface-companion
+Architecture: all
+Version: 0.21.0~beta.6
+Priority: optional
+Section: utils
+Maintainer: Lane <16749601+Madmaxx636@users.noreply.github.com>
+Installed-Size: 1456
+Depends: python3 (>= 3.10), python3-gi, gir1.2-glib-2.0, python3-pyqt6, dbus, polkitd | policykit-1, pkexec | policykit-1, systemd, init-system-helpers (>= 1.54~)
+Recommends: thermald
+Suggests: iptsd, libcamera-tools, xorriso, squashfs-tools
+Filename: pool/surface-companion_0.21.0~beta.6_all.deb
+Size: 286696
+MD5sum: 7af8936eb7140cef24b545e4f9cc52af
+SHA1: a2970726b7e22c526465c125b4860eb57721cdae
+SHA256: 30270cfd2dcc375a769d59f0b6eadc787c8473e5d510ee00b6abb0a54a654eb6
+SHA512: 517c8f3a3eab2dd7e2ca9e098daa32e7de3bbee2a169a56f803a4d1ee3d1a75fc2b6634a1f978dfc8b38636c1995d03786dd85acdee7eddb4aa9383f8298d252
+Homepage: https://github.com/Madmaxx636/surface-companion
+Description: Control and fix Microsoft Surface hardware on Linux
+ One window for brightness, keyboard backlight, performance profile, sleep
+ and wake, battery, temperatures and fans, touch and pen, cameras and the
+ Surface Book detach latch. Also lists the linux-surface project's documented
+ workarounds for your model, and installs and updates the linux-surface
+ kernel and drivers.
+ .
+ A small root service applies changes and asks polkit before each one. The
+ window looks the same on every desktop environment.
+

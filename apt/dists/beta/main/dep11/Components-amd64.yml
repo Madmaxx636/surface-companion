@@ -1,0 +1,78 @@
+---
+File: DEP-11
+Version: '1.0'
+Origin: surface-companion
+---
+Type: desktop-application
+Package: surface-companion
+ID: io.github.madmaxx636.surface_companion
+ProjectLicense: MIT
+Name:
+  C: Surface Companion
+Summary:
+  C: Set up and control Microsoft Surface hardware on Linux
+Description:
+  C: >-
+    <p>One place to set up a Surface running Linux and to control its hardware: the linux-surface kernel, touch and
+          pen, sleep, battery, cameras and the Surface Book's detachable screen.</p>
+    <ul>
+      <li>Installs the linux-surface kernel, touch and pen support for your model</li>
+      <li>Applies the known fixes for your model, each of which can be undone</li>
+      <li>Performance, sleep, battery, cameras and Surface Book detaching</li>
+      <li>Checks your Surface and writes a report you can share when something doesn't work</li>
+    </ul>
+    
+    <p>Unofficial: not made or endorsed by Microsoft.</p>
+Developer:
+  id: io.github.madmaxx636
+  name:
+    C: Surface Companion contributors
+Categories:
+- Settings
+- HardwareSettings
+Url:
+  homepage: https://github.com/Madmaxx636/surface-companion
+  bugtracker: https://github.com/Madmaxx636/surface-companion/issues
+  help: https://github.com/Madmaxx636/surface-companion#readme
+  vcs-browser: https://github.com/Madmaxx636/surface-companion
+Icon:
+  cached:
+  - name: surface-companion.png
+    width: 64
+    height: 64
+Launchable:
+  desktop-id:
+  - surface-companion.desktop
+Provides:
+  binaries:
+  - surface-companion
+  - surface-companion-ctl
+  modaliases:
+  - dmi:*svnMicrosoftCorporation:pnSurface*
+Screenshots:
+- default: true
+  caption:
+    C: Temperatures, performance and battery at a glance
+  thumbnails: []
+  source-image:
+    url: https://raw.githubusercontent.com/Madmaxx636/surface-companion/main/docs/screenshots/home-advanced.png
+- caption:
+    C: The fixes for your model, each with an undo
+  thumbnails: []
+  source-image:
+    url: https://raw.githubusercontent.com/Madmaxx636/surface-companion/main/docs/screenshots/fixes-list.png
+- caption:
+    C: Software and updates, with kernel rollback
+  thumbnails: []
+  source-image:
+    url: https://raw.githubusercontent.com/Madmaxx636/surface-companion/main/docs/screenshots/software.png
+Branding:
+  colors:
+  - type: primary
+    scheme-preference: light
+    value: "#d7ebfb"
+  - type: primary
+    scheme-preference: dark
+    value: "#0f6cbd"
+ContentRating:
+  oars-1.1: {}

@@ -1,0 +1,58 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Architectures: all amd64
+Codename: beta
+Components: main
+Date: Mon, 28 Dec 2026 17:32:30 +0000
+Label: Surface Companion
+Origin: surface-companion
+Suite: beta
+MD5Sum:
+ 41cbed098be5b258c3cccc446dd4c3ed             1370 main/binary-all/Packages
+ bfe62a3e43272e331bac204983b5bef5              878 main/binary-all/Packages.gz
+ 41cbed098be5b258c3cccc446dd4c3ed             1370 main/binary-amd64/Packages
+ bfe62a3e43272e331bac204983b5bef5              878 main/binary-amd64/Packages.gz
+ a1da9d6f7c7eb56ef74fdc549897f92c             2405 main/dep11/Components-amd64.yml
+ 8677d5f05b16e3553c761bbe6cd40adb              971 main/dep11/Components-amd64.yml.gz
+ 1735de036b40dc9052b438542f877b7a             2408 main/dep11/icons-64x64.tar.gz
+SHA1:
+ b43bf55cb1fdeb9b4bf27504255b1c0170a5bfa1             1370 main/binary-all/Packages
+ 19bc44a2cc91af425544e3c45166bd4c02149e03              878 main/binary-all/Packages.gz
+ b43bf55cb1fdeb9b4bf27504255b1c0170a5bfa1             1370 main/binary-amd64/Packages
+ 19bc44a2cc91af425544e3c45166bd4c02149e03              878 main/binary-amd64/Packages.gz
+ d172ef79e164a1aee8ce5b2379075aa5445d35e8             2405 main/dep11/Components-amd64.yml
+ 3b1025effd9c186346de080a8a17328628e80c05              971 main/dep11/Components-amd64.yml.gz
+ b47a4c102a56b74a9e713de9f09f0695a2fcb073             2408 main/dep11/icons-64x64.tar.gz
+SHA256:
+ a8864ea9d50ec8a8665bc026a369ff4988e556e2721336ce424f1c9be7ef8d9a             1370 main/binary-all/Packages
+ a3803f57b22347c4590e50a2d23ff0932b3ec8b0183bce5a0034cc37af6f1a2e              878 main/binary-all/Packages.gz
+ a8864ea9d50ec8a8665bc026a369ff4988e556e2721336ce424f1c9be7ef8d9a             1370 main/binary-amd64/Packages
+ a3803f57b22347c4590e50a2d23ff0932b3ec8b0183bce5a0034cc37af6f1a2e              878 main/binary-amd64/Packages.gz
+ 028833dff9864ec2c9a2cd191513481a357d42ff7f1364c702d68efda4adc3d4             2405 main/dep11/Components-amd64.yml
+ 6100dda95d283be444befd966e8a55960bf8a9500a5a3adb9eeb41a4bd0941bb              971 main/dep11/Components-amd64.yml.gz
+ 82b63fad6ff351833e4b40ee7010f5074968092333726a489463abe7d8c99a43             2408 main/dep11/icons-64x64.tar.gz
+SHA512:
+ 643fa64aba72b58f5f82beb620805778b049f2d6c2cd23dd312ab35d2782cf4eceb87898e331c4d1de2cd73b2b87920fc57165ea144009f5251a511d353d282f             1370 main/binary-all/Packages
+ 638b9719abea7bb2c75e3f0be389d1a676022ac4d32f81357e8f0625abcc12a9c2c5ad79871c740547abee4b8d6637ecf889fc10452ef05c9e443d36e3d76fd7              878 main/binary-all/Packages.gz
+ 643fa64aba72b58f5f82beb620805778b049f2d6c2cd23dd312ab35d2782cf4eceb87898e331c4d1de2cd73b2b87920fc57165ea144009f5251a511d353d282f             1370 main/binary-amd64/Packages
+ 638b9719abea7bb2c75e3f0be389d1a676022ac4d32f81357e8f0625abcc12a9c2c5ad79871c740547abee4b8d6637ecf889fc10452ef05c9e443d36e3d76fd7              878 main/binary-amd64/Packages.gz
+ 98f437725654a8f08074b13d37de80386c7afa1f20eb5d0558c8706aa4b65c6e9b0bd74d765e5f3c9b5f6c1c44691781779c8c1f98dad96ec85383a8e1d2c5d8             2405 main/dep11/Components-amd64.yml
+ de28d2fda4a5708729e38e16b6a231f82f60890225955a6e41d6bd8ba0187b4b27966c9899e267482b1e3bc9bf08433fcacb7f880cfd910ecf02d02f41c95d8f              971 main/dep11/Components-amd64.yml.gz
+ 908c280dc9014ac7668e85f12b7b5b9aa155784eb2732179576119c3001ce84f966239141b7f3f189ef8da62aa921096d67f5863be063c3accbe1c59adbed0e2             2408 main/dep11/icons-64x64.tar.gz
+-----BEGIN PGP SIGNATURE-----
+
+iQIzBAEBCgAdFiEEUtu3s2brpmlXQ4jdvNpgTGeoM34FAmsynS4ACgkQvNpgTGeo
+M34fWRAAmHhfINb7h3nOyQITBeuDjO50g+pTRhIfg6GWbHepgZv02rhxnwELPRjE
+U2rCDW8NZdJ+0123iVf8BFCXCI3jPm9DMD4U5ExoCP1eaZOdQ4PUCOSGRf0pXHcA
+272GVamByM2/Kmxe2RlrmkiJvdBgu80IHyYy4qRqh80PeWVMWRmSFmV+6HXra1Sk
+/ZWPkqqk5GFbw770oYDCiyitA5lZqin7qNQS+C3dWKptv5kbFHkCe/D6toiWKA2V
+UdWETq1tMxdsTs9tg3ro2f6IA8cmd30BJik28O6v/tzHLzIcRN271r8MFevmyzlw
+G8bFQMYfLirKxq9hU8ODJRlSqJH7W1Swg93zWW5o0w6Pev9cltS0ISN95MQneHYj
+7GazZ0f97Jp3SoRgBlZZ7PVDarw2Q5XYvNEm1o46inm2l0EPd2+uS1B4sPHbVAVj
+cVX7iklFuZGLzdcQ8O1Duqc/sJxkyKFIa48V0dMOjFd5Vg5dFisQnHhO/+oheJjB
+F8QwgaS9GFER7KpYBeIAuiRJfSqPDvPQAhufd/PKhoQg7mWjl2uHe8eFIeVhv5nK
+XRVQHrWYnmblryEBSMFncPbBOAMtO1MXEFrtyG5oG8RfN6iV3EuKjymwKqKxnQj1
+fZLI+tgHLao4TEIlb2tc5ccHS+JwFq20ggSHF45UDTc5ZGA5QwY=
+=wwQQ
+-----END PGP SIGNATURE-----
