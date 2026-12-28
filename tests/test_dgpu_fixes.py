@@ -167,24 +167,59 @@ def dtx(root):
     put(root, "/etc/surface-dtx/surface-dtx-daemon.conf", CONF)
 
 
-def test_guard_edits_only_the_detach_exec_line_and_restores_it(root, monkeypatch):
+def test_guard_takes_over_the_three_handlers_and_puts_them_back(root, monkeypatch):
     w = W(monkeypatch, root)
     assert "detach-gpu-guard" not in rows(ctx())                                                # no dtx daemon
     dtx(root)
     r = rows(ctx())["detach-gpu-guard"]
-    assert r["level"] == "recommended" and "Untested on hardware" in r["summary"] and r["status"] == "available"
+    assert r["level"] == "recommended" and "Not yet tried on a Surface Book" in r["summary"] and r["status"] == "available"
     dgpu.guard_apply(ctx(), lambda l: None)
     conf = (root / "etc/surface-dtx/surface-dtx-daemon.conf").read_text()
     assert conf.splitlines()[5] == 'exec = "./surface-companion-detach.sh"  # Surface Companion (was "./detach.sh")'
-    assert conf.count('exec = "./attach.sh"') == 2                                              # abort and attach untouched
-    script = root / "etc/surface-dtx/surface-companion-detach.sh"
-    text = script.read_text()
-    assert text.startswith("#!/bin/sh\n" + MARK) and "surface-companiond --dgpu-users" in text and script.stat().st_mode & 0o111
+    assert conf.count('exec = "./surface-companion-attach.sh"  # Surface Companion (was "./attach.sh")') == 2
+    for name, step in (("detach", "--dgpu-release"), ("attach", "--dgpu-restore")):
+        script = root / f"etc/surface-dtx/surface-companion-{name}.sh"
+        text = script.read_text()
+        assert text.startswith("#!/bin/sh\n" + MARK) and f"surface-companiond {step}" in text
+        assert script.stat().st_mode & 0o111
     assert ["systemctl", "try-restart", "surface-dtx-daemon.service"] in w.sh
     assert rows(ctx())["detach-gpu-guard"]["status"] == "applied"
     dgpu.guard_revert(ctx(), lambda l: None)
     assert (root / "etc/surface-dtx/surface-dtx-daemon.conf").read_text() == CONF.rstrip("\n") + "\n"
-    assert not script.exists()
+    assert not (root / "etc/surface-dtx/surface-companion-detach.sh").exists()
+    assert not (root / "etc/surface-dtx/surface-companion-attach.sh").exists()
+
+
+BETA3_GUARD = "#!/bin/sh\n" + MARK + "users=$(/usr/bin/surface-companiond --dgpu-users 2>/dev/null)\n"
+
+
+def test_a_guard_set_up_by_an_earlier_version_is_brought_up_to_date(root, monkeypatch):
+    W(monkeypatch, root)
+    dtx(root)
+    put(root, "/etc/surface-dtx/surface-dtx-daemon.conf",
+        CONF.replace('"./detach.sh"', '"./surface-companion-detach.sh"  # Surface Companion (was "./detach.sh")'))
+    put(root, "/etc/surface-dtx/surface-companion-detach.sh", BETA3_GUARD)
+    r = rows(ctx())["detach-gpu-guard"]
+    assert r["status"] == "available"
+    st = dict(auto.blank(), applied=["detach-gpu-guard"])
+    assert ("detach-gpu-guard", "repair") in [(x["id"], kind) for x, kind in auto.plan(fixes.evaluate(ctx()), st)]
+    dgpu.guard_apply(ctx(), lambda l: None)
+    assert "--dgpu-release" in (root / "etc/surface-dtx/surface-companion-detach.sh").read_text()
+    conf = (root / "etc/surface-dtx/surface-dtx-daemon.conf").read_text()
+    assert conf.count('exec = "./surface-companion-attach.sh"') == 2 and conf.count("surface-companion-detach.sh") == 1
+    assert rows(ctx())["detach-gpu-guard"]["status"] == "applied"
+
+
+def test_your_own_attach_handler_is_left_alone(root, monkeypatch):
+    W(monkeypatch, root)
+    dtx(root)
+    put(root, "/etc/surface-dtx/surface-dtx-daemon.conf", CONF.replace('[handler.attach]\nexec = "./attach.sh"',
+                                                                     '[handler.attach]\nexec = "/usr/local/bin/dock.sh"'))
+    dgpu.guard_apply(ctx(), lambda l: None)
+    conf = (root / "etc/surface-dtx/surface-dtx-daemon.conf").read_text()
+    assert 'exec = "/usr/local/bin/dock.sh"' in conf and conf.count("surface-companion-attach.sh") == 1
+    r = rows(ctx())["detach-gpu-guard"]
+    assert r["status"] == "applied" and "dock.sh" in r["note"]
 
 
 def test_guard_refuses_your_own_handler(root, monkeypatch):
@@ -210,7 +245,7 @@ def test_guard_rolls_back_when_the_restart_fails(root, monkeypatch):
     assert not (root / "etc/surface-dtx/surface-companion-detach.sh").exists()
 
 
-def run_script(tmp_path, stock_rc, gpu_rc, gpu_out="game (pid 7)", anyway=None):
+def run_script(tmp_path, stock_rc, gpu_rc, anyway=None):
     """Run the real handler script with a fake stock handler, a fake surface-companiond and a fake logger."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     d, bindir, log = tmp_path / "dtx", tmp_path / "bin", tmp_path / "log"
@@ -218,7 +253,8 @@ def run_script(tmp_path, stock_rc, gpu_rc, gpu_out="game (pid 7)", anyway=None):
     bindir.mkdir()
     (d / "detach.sh").write_text(f"#!/bin/sh\necho stock >> {log}\nexit {stock_rc}\n")
     (bindir / "logger").write_text(f'#!/bin/sh\nshift 2\necho "logged: $*" >> {log}\n')
-    (tmp_path / "companiond").write_text(f"#!/bin/sh\necho \"companiond $1\" >> {log}\necho '{gpu_out}'\nexit {gpu_rc}\n")
+    (tmp_path / "companiond").write_text(f"#!/bin/sh\necho \"companiond $1\" >> {log}\n"
+                                         f"[ \"$1\" = --dgpu-release ] && exit {gpu_rc}\nexit 0\n")
     note = tmp_path / "detach-anyway"
     if anyway is not None:                                      # "Detach anyway" chosen this many seconds ago
         note.write_text("")
@@ -235,19 +271,29 @@ def run_script(tmp_path, stock_rc, gpu_rc, gpu_out="game (pid 7)", anyway=None):
 
 def test_handler_script_semantics(tmp_path):
     rc, log = run_script(tmp_path / "free", stock_rc=0, gpu_rc=0)
-    assert rc == 0 and "stock" in log and "logged" not in log                                   # stock ran, GPU free: go
+    assert rc == 0 and log.split("\n")[:2] == ["companiond --dgpu-release", "stock"] and "restore" not in log
     rc, log = run_script(tmp_path / "busy", stock_rc=0, gpu_rc=1)
-    assert rc == 1 and "Detach refused" in log and "game (pid 7)" in log                        # GPU busy: abort, say why
-    assert "companiond --notify-detach-refused" in log and "stock" not in log                   # before unmounting anything
+    assert rc == 1 and "stock" not in log                                          # locked, before unmounting anything
     rc, log = run_script(tmp_path / "anyway", stock_rc=0, gpu_rc=1, anyway=2)
-    assert rc == 0 and "stock" in log and "Detach refused" not in log                            # chosen in the app
-    assert not (tmp_path / "anyway" / "detach-anyway").exists()                                 # and used up
+    assert rc == 0 and "stock" in log and "release" not in log                     # "Detach anyway", chosen in the app
+    assert not (tmp_path / "anyway" / "detach-anyway").exists()                    # and used up
     rc, log = run_script(tmp_path / "old-note", stock_rc=0, gpu_rc=1, anyway=600)
-    assert rc == 1 and "Detach refused" in log                                                  # an old choice is not one
+    assert rc == 1 and "release" in log                                            # an old choice is not one
     rc, log = run_script(tmp_path / "stock-abort", stock_rc=1, gpu_rc=0)
-    assert rc == 1 and "logged" not in log                                                      # the stock handler aborted
-    rc, _ = run_script(tmp_path / "check-error", stock_rc=0, gpu_rc=2)
-    assert rc == 0                                                                              # the check itself broke: don't block
+    assert rc == 1 and "companiond --dgpu-restore" in log                          # no abort handler runs: put it back
+    rc, log = run_script(tmp_path / "broken", stock_rc=0, gpu_rc=2)
+    assert rc == 0 and "stock" in log                                              # the step itself broke: don't block
+
+
+def test_return_script_brings_the_gpu_back_then_runs_the_stock_handler(tmp_path):
+    log = tmp_path / "log"
+    (tmp_path / "attach.sh").write_text(f"#!/bin/sh\necho stock >> {log}\n")
+    (tmp_path / "companiond").write_text(f"#!/bin/sh\necho \"companiond $1\" >> {log}\nexit 1\n")
+    (tmp_path / "return.sh").write_text(dgpu.RETURN_BODY.replace("/usr/bin/surface-companiond", str(tmp_path / "companiond")))
+    for f in ("attach.sh", "companiond", "return.sh"):
+        (tmp_path / f).chmod(0o755)
+    r = subprocess.run([str(tmp_path / "return.sh")], capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"})
+    assert r.returncode == 0 and log.read_text().split("\n")[:2] == ["companiond --dgpu-restore", "stock"]
 
 
 def test_daemon_says_why_the_screen_stayed_locked(root, monkeypatch):

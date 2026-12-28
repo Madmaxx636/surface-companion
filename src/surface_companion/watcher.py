@@ -1,11 +1,15 @@
 """Surface Book: say so when the NVIDIA GPU drops off the bus, instead of leaving a hung driver unexplained.
 
 Run by surface-companion-watch.service. It follows the kernel journal. A deliberate detach also takes the PCIe link
-down, so a link message soon after surface-dtx-daemon has been talking is not treated as a fault; "fallen off the
-bus" always is.
+down, so a link message soon after surface-dtx-daemon has been talking is not treated as a fault, nor is one for a GPU
+that was taken off the bus for a detach; "fallen off the bus" always is.
+
+The detach handlers' own steps (surface-companiond --dgpu-release and --dgpu-restore) are here too, with what they
+tell the person.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import pwd
 import re
@@ -13,8 +17,8 @@ import subprocess
 import threading
 import time
 
-from . import actionlog, sysfs
-from .hw import book
+from . import actionlog, errorlog, sysfs
+from .hw import book, unplug
 from .pkg import planner
 
 TITLE, BODY = "GPU disconnected", "GPU disconnected, save your work and reboot."
@@ -43,8 +47,10 @@ def gpu_slot() -> str | None:
 
 
 class Watch:
-    def __init__(self, slot: str | None, notify, now=time.monotonic, recover=None):
+    def __init__(self, slot: str | None, notify, now=time.monotonic, recover=None, expected=lambda: False,
+                 removed=lambda: None):
         self.slot, self.notify, self.now, self.recover = slot, notify, now, recover
+        self.expected, self.removed = expected, removed      # the GPU is off the bus for a detach; the base came off
         self.detach_at = self.told_at = self.recover_at = float("-inf")
 
     def _maybe_recover(self) -> None:
@@ -65,6 +71,9 @@ class Watch:
             return False
         link = LINK.search(message)
         ours = bool(link) and link.group(1) == self.slot and self.now() - self.detach_at > DETACH_WINDOW
+        if link and link.group(1) == self.slot and self.expected():
+            self.removed()
+            ours = False
         if not (FALLEN.search(message) or ours) or self.now() - self.told_at < REPEAT_AFTER:
             return False
         self.told_at = self.now()
@@ -98,16 +107,89 @@ def detach_refused(programs: str) -> None:
           "GPU open, and removing it now would leave it missing until a restart.", urgency=1, timeout_ms=20000)
 
 
+def screen_locked(why: str) -> None:
+    """Say why the screen did not unlock, when it is not a program that just needs closing."""
+    actionlog.record(f"Detach refused: {why}")
+    _show("The screen stays locked", why, urgency=1, timeout_ms=20000)
+
+
+def _already_told(what: str) -> bool:
+    """The attach handler and the watch service both look for the GPU after a re-attach: one notification is enough."""
+    path = sysfs.p(f"{unplug.RUN_DIR}/gpu-told")
+    try:
+        last, at = path.read_text().split()
+        if last == what and time.monotonic() - float(at) < REPEAT_AFTER:
+            return True
+    except (OSError, ValueError):
+        pass
+    with contextlib.suppress(OSError):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"{what} {time.monotonic()}")
+    return False
+
+
+def _tell_how_it_went(res: dict) -> None:
+    if res["result"] in ("missing", "stuck") and _already_told(res["result"]):
+        return
+    if res["result"] == "missing":
+        desktop_notify("The NVIDIA GPU did not come back after re-attaching the keyboard base. Restart to bring it back.")
+    elif res["result"] == "stuck":
+        actionlog.record(f"GPU: {res['message']}")
+        _show("The NVIDIA GPU cannot be set up yet", res["message"])
+    elif res["result"] in ("rescued", "loaded"):
+        print(res["message"], flush=True)
+
+
 def recover_in_background() -> None:
     """After the keyboard base is put back: wait for the bus to settle, then look for the GPU if it did not come back."""
     def work():
-        res = book.rescan_dgpu(lambda line: print(line, flush=True), settle=RECOVER_AFTER)
+        time.sleep(RECOVER_AFTER)
+        res = unplug.recover(lambda line: print(line, flush=True))
+        if res["result"] == "detaching":
+            return
         actionlog.record(f"GPU after re-attaching the keyboard: {res['result']}: {res['message'].splitlines()[0]}")
-        if res["result"] == "missing":
-            desktop_notify("The NVIDIA GPU did not come back after re-attaching the keyboard base. Restart to bring it back.")
-        elif res["result"] in ("rescued", "loaded"):
-            print(res["message"], flush=True)
+        _tell_how_it_went(res)
     threading.Thread(target=work, daemon=True).start()
+
+
+def _say(line: str) -> None:
+    print(line, flush=True)              # the detach daemon keeps what its handlers print in the journal
+
+
+def release_gpu() -> int:
+    """The detach handler's first step. Returns 1 to keep the screen locked."""
+    try:
+        res = unplug.release(_say)
+    except Exception as e:  # noqa: BLE001 - a fault in here must not leave the screen impossible to detach
+        errorlog.record("detach: taking the GPU off the bus", exc=e, level="warning")
+        with contextlib.suppress(Exception):
+            unplug.restore(_say)
+        return 2
+    _say(f"{res['result']}: {res['message']}")
+    if res["result"] == "busy" and res.get("users"):
+        detach_refused(book.describe_users(res["users"]))
+        return 1
+    if res["result"] in ("busy", "stuck"):
+        screen_locked(res["message"])
+        return 1
+    if res["result"] == "released":
+        actionlog.record("NVIDIA GPU taken off the bus for a detach")
+    return 0
+
+
+def restore_gpu() -> int:
+    """The attach and detach-abort handlers' first step."""
+    was_off = unplug.released() is not None
+    try:
+        res = unplug.restore(_say)
+    except Exception as e:  # noqa: BLE001
+        errorlog.record("detach: bringing the GPU back", exc=e, level="warning")
+        return 1
+    _say(f"{res['result']}: {res['message'].splitlines()[0]}")
+    if was_off or res["result"] not in ("present", "detached"):
+        actionlog.record(f"GPU after a detach: {res['result']}")
+    _tell_how_it_went(res)
+    return 0
 
 
 def run() -> int:
@@ -115,7 +197,8 @@ def run() -> int:
     if not slot:
         print("No NVIDIA GPU has been seen on this computer; nothing to watch.")
         return 0
-    watch = Watch(slot, desktop_notify, recover=recover_in_background)
+    watch = Watch(slot, desktop_notify, recover=recover_in_background,
+                  expected=lambda: unplug.released() is not None, removed=unplug.mark_gone)
     print(f"Watching the NVIDIA GPU on PCIe port {slot}", flush=True)
     with subprocess.Popen(["journalctl", "-f", "-n", "0", "-o", "json", "_TRANSPORT=kernel", "+",
                            f"_SYSTEMD_UNIT={DTX_UNIT}"], stdout=subprocess.PIPE, text=True, errors="replace") as follow:

@@ -21,7 +21,7 @@ from .fixes.base import Ctx, WaitingForUser, is_managed, run_fix
 from . import __version__, errorlog, kernels, passwordless, updates
 from .hw import ram, throttle
 from .hw import battery, book, camera, clocks, cores, display, gpu, pen, perf, sensors, sleep, sleeptest, thermal
-from .hw import touchpad
+from .hw import touchpad, unplug
 from .pkg import community, distro as dist, media, nvidia, planner
 
 POLKIT_READ = ""                                   # no authorisation needed
@@ -200,7 +200,8 @@ def fast_state() -> dict:
         "battery": battery.state(),
         "on_ac": automation.on_ac(),
         "sleep": sleep.state(),
-        "book": book.state() if dev.is_book or dev.has_dtx else {"dtx": False, "dgpu": None},
+        "book": ({**book.state(), "released": unplug.released() is not None} if dev.is_book or dev.has_dtx
+                 else {"dtx": False, "dgpu": None}),
     }
 
 
@@ -663,10 +664,17 @@ def build(settings: Settings) -> dict[str, Action]:
         return "Installed. Restart to start using the NVIDIA driver."
 
     def rescan_dgpu(a, log):
-        res = book.rescan_dgpu(log, settle=0.0)
-        if res["result"] in ("missing", "unknown"):
+        res = unplug.restore(log)
+        if res["result"] in ("missing", "unknown", "stuck"):
             raise RuntimeError(res["message"])
         return res["message"]
+
+    def close_dgpu_holders(a, log):
+        res = unplug.close_holders(log)
+        if res["left"]:
+            raise RuntimeError(f"The GPU is still open in {book.describe_users(res['left'])}, which this app will not "
+                               "close. Restart the computer to get the GPU back.")
+        return rescan_dgpu(a, log)
 
     def run_stress(a, log):
         res = stress.run(int(a.get("seconds", 30)), log, cpu=bool(a.get("cpu", True)), gpu=str(a.get("gpu") or ""))
@@ -735,6 +743,8 @@ def build(settings: Settings) -> dict[str, Action]:
         "detach_clipboard": Action(POLKIT_DETACH, lambda a: book.detach(bool(a.get("force", False)))),
         "set_virtualcam": Action(POLKIT_CONTROL, lambda a: virtualcam.set_running(bool(a["on"]), planner.active_session_users())),
         "get_dgpu_users": Action(POLKIT_READ, lambda a: book.dgpu_users()),
+        "get_gpu_stuck": Action(POLKIT_READ, lambda a: unplug.stuck_info()),
+        "close_dgpu_holders": Action(POLKIT_CONTROL, close_dgpu_holders, job=True),
         # privileged jobs
         "list_usb_drives": Action(POLKIT_READ, list_usb_drives),
         "write_installer": Action(POLKIT_ADMIN, write_installer, job=True),

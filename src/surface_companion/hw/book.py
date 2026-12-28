@@ -4,6 +4,7 @@ from __future__ import annotations
 import fcntl
 import os
 import struct
+import subprocess
 import time
 
 from .. import records, sysfs
@@ -153,6 +154,16 @@ def _holders(wanted: set[str]) -> list[dict]:
     return sorted(found, key=lambda u: u["pid"])
 
 
+def nvidia_holders() -> list[dict]:
+    """Processes with a /dev/nvidia* node open or mapped, asked without touching the GPU itself (it may be half gone)."""
+    return _holders(set())
+
+
+def describe_users(users: list[dict]) -> str:
+    names = ", ".join(f"{u['comm']} (pid {u['pid']})" for u in users[:8])
+    return names + (" and more" if len(users) > 8 else "")
+
+
 def dgpu_users() -> list[dict]:
     """Processes that hold the discrete GPU: its render node or any /dev/nvidia* node, open or mapped.
 
@@ -197,23 +208,36 @@ def _tell_the_guard(anyway: bool) -> None:
 def detach(force: bool = False) -> None:
     """Ask the embedded controller to release the clipboard latch.
 
-    Refuses while programs hold the discrete GPU (it would stay missing until a restart) unless `force` is set.
+    Refuses while programs hold the discrete GPU (it would stay missing until a restart) unless `force` is set. The GPU
+    is then taken off the bus before the latch can open (hw/unplug.py): by the detach daemon's handler where that is set
+    up, and here where it is not.
     """
+    from . import unplug
     st = state()
     if st.get("mode") == "tablet":
         raise RuntimeError("The screen is already detached")
+    released = False
     if not force:
         users = dgpu_users()
         if users:
-            names = ", ".join(f"{u['comm']} (pid {u['pid']})" for u in users[:8]) + (" and more" if len(users) > 8 else "")
-            raise RuntimeError(f"The NVIDIA GPU is open in {names}. Close them first: if the base comes off now, the "
-                               "GPU stays missing until you restart.")
+            raise RuntimeError(f"The NVIDIA GPU is open in {describe_users(users)}. Close them first: if the base comes "
+                               "off now, the GPU stays missing until you restart.")
+        if not unplug.handled_by_daemon():
+            res = unplug.release()
+            if res["result"] in ("busy", "stuck"):
+                raise RuntimeError(f"{res['message']} The screen stays locked.")
+            released = res["result"] == "released"
     _tell_the_guard(force)
-    fd = _open()
     try:
-        fcntl.ioctl(fd, LATCH_REQUEST)
-    finally:
-        os.close(fd)
+        fd = _open()
+        try:
+            fcntl.ioctl(fd, LATCH_REQUEST)
+        finally:
+            os.close(fd)
+    except OSError:
+        if released:
+            unplug.restore()
+        raise
 
 
 def dgpu_always_on() -> bool | None:
@@ -250,6 +274,62 @@ def _evidence() -> list[str]:
             lines += ["kernel: " + ln for ln in keep[-12:]] or ["kernel: no PCI hotplug or NVIDIA lines this boot"]
             break
     return lines
+
+
+def stuck() -> bool:
+    """Whether NVIDIA's driver is waiting, right now, for programs to let go of a GPU that is being removed. Anything
+    that asks the bus or that device for something then blocks inside the kernel as well."""
+    for argv in (["dmesg", "--notime"], ["journalctl", "-k", "-b", "--no-pager", "-o", "cat"]):
+        r = sysfs.run(argv, timeout=20)
+        if r.returncode == 0 and r.stdout.strip():
+            waiting = False
+            for line in r.stdout.splitlines():
+                if "NVRM" not in line:
+                    continue
+                if "with non-zero usage count" in line:
+                    waiting = True
+                elif "Continuing with GPU removal" in line or "Failed removal of device" in line:
+                    waiting = False
+            return waiting
+    return False
+
+
+def stuck_message() -> str:
+    names = describe_users(nvidia_holders())
+    return ("NVIDIA's driver is waiting for the GPU to be let go, and nothing can set it up again until it has been. " +
+            (f"Close {names}. " if names else "") + "If that doesn't help, restart the computer.")
+
+
+def write_blocking(path: str, value, timeout: float) -> str:
+    """Write to a sysfs file where the kernel may wait for as long as a driver likes. A process of its own does the
+    writing, so the caller is never stuck with it. Returns "ok", "failed", or "waiting" (not done after `timeout`)."""
+    try:
+        child = subprocess.Popen(["/bin/sh", "-c", 'printf %s "$1" > "$2"', "sh", str(value), str(sysfs.p(path))],
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 start_new_session=True)
+        return "ok" if child.wait(timeout=timeout) == 0 else "failed"
+    except subprocess.TimeoutExpired:
+        return "waiting"
+    except OSError:
+        return "failed"
+
+
+HOTPLUG_DRIVER = "/sys/bus/platform/drivers/surface_hotplug"
+
+
+def _resignal_hotplug(log) -> bool:
+    """Have surface_hotplug tell the firmware again what is attached. Binding it to the device does that, and the
+    firmware answers by having the GPU's slot looked at."""
+    done = False
+    for dev in sysfs.glob(f"{HOTPLUG_DRIVER}/MSHW0153:*"):
+        log("re-sending the Surface hot-plug signal")
+        try:
+            sysfs.write(f"{HOTPLUG_DRIVER}/unbind", dev.name)
+            sysfs.write(f"{HOTPLUG_DRIVER}/bind", dev.name)
+            done = True
+        except OSError as e:
+            log(f"that did not work: {e}")
+    return done
 
 
 def _bind_dgpu(g: dict, log, sleep) -> dict:
@@ -305,13 +385,16 @@ def rescan_dgpu(log=lambda line: None, sleep=time.sleep, settle: float = 0.0) ->
 def _rescan_dgpu(log, sleep, settle: float) -> dict:
     """Make the NVIDIA GPU show up again after the keyboard base was re-attached.
 
-    Returns {"result": present | rescued | loaded | missing | detached | unknown, "message": str}. It only asks the PCI bus to
-    look again (and loads the NVIDIA driver if the chip is back but nothing drives it); it never removes anything.
+    Returns {"result": present | rescued | loaded | missing | detached | stuck | unknown, "message": str}. It asks the
+    PCI bus to look again, has the Surface hot-plug signal sent again if that finds nothing, and loads or binds the
+    NVIDIA driver if the chip is back but nothing drives it. A driver still waiting on the old GPU is left alone.
     """
     sleep(settle)
     st = state()
     if st.get("dtx") and st.get("base_attached") is False:
         return {"result": "detached", "message": "The keyboard base is not attached, so there is no GPU to find."}
+    if stuck():
+        return {"result": "stuck", "message": stuck_message()}
     g = dgpu()
     if g:
         if g["driver"] is None and sysfs.have("modprobe") and not sysfs.p("/sys/module/nvidia").exists():
@@ -332,6 +415,14 @@ def _rescan_dgpu(log, sleep, settle: float) -> dict:
         return {"result": "unknown", "message": f"The PCI bus could not be rescanned: {e}"}
     sleep(2)
     g = dgpu()
+    if not g and _resignal_hotplug(log):
+        sleep(3)
+        try:
+            sysfs.write(PCI_RESCAN, 1)
+        except OSError:
+            pass
+        sleep(2)
+        g = dgpu()
     if g:
         if g["driver"] is None and sysfs.have("modprobe") and not sysfs.p("/sys/module/nvidia").exists():
             sysfs.run(["modprobe", "nvidia"], timeout=60)

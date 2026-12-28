@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Surface Book: the NVIDIA GPU is disconnected before the screen unlocks, so it should come back when you reattach.**
+  NVIDIA's driver waits forever if the screen comes off while a program has the GPU open, and the GPU then stays
+  missing until a restart. The detach button, on the base or in the app, now takes the GPU off in software first and
+  brings it back when the screen is on again or the detach is cancelled. If the driver won't let go, the screen stays
+  locked and tells you. If it gets stuck anyway, the Surface Book page lists the programs in the way and can close them
+  instead of restarting. This switches itself on with the detach protection below. Not yet tried on a Surface Book.
 - **Memory page** (Performance, Memory). It shows what's using your memory, and when less than a quarter is free it
   compresses part of the memory of apps that have sat idle for two minutes. Nothing is closed. On computers with 8 GB
   or less this is switched on by itself.

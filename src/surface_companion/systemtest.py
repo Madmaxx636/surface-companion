@@ -325,6 +325,9 @@ def c_dgpu(x: Ctx):
         return _r("dgpu", t, "skip", "No discrete GPU.")
     if g.get("driver"):
         return _r("dgpu", t, "ok", f"Using the {g['driver']} driver; power state {g.get('power_state') or '?'}.")
+    if book.stuck():
+        return _r("dgpu", t, "fail", book.stuck_message(),
+                  "Open Surface Book and choose Close those programs, or restart.", "book")
     return _r("dgpu", t, "warn", "A discrete GPU is present but no driver is bound to it.",
               "Install the NVIDIA driver from Surface Book or Software & Updates.", "software")
 

@@ -5,10 +5,10 @@ from __future__ import annotations
 import re
 
 from .. import sysfs
-from ..hw import book
+from ..hw import book, unplug
 from ..pkg import nvidia, planner
 from . import models
-from .base import Ctx, Log, is_managed, remove_managed, sh, write_managed
+from .base import MARK, Ctx, Log, is_managed, remove_managed, sh, write_managed
 
 HOTPLUG_WIKI = "https://github.com/linux-surface/surface-hotplug/wiki/Runtime-Power-Management"
 BOOKS = ("Surface Book 2", "Surface Book 3")
@@ -176,47 +176,69 @@ def sleep_hooks_revert(c: Ctx, log: Log) -> None:
     sh(["systemctl", "disable", *SLEEP_UNITS], log)
 
 
-# ------------------------------------------------------------------ refuse to detach while the NVIDIA GPU is busy
+# ------------------------------------------------------------------ keep the NVIDIA GPU safe across a detach
 
-DTX_CONF = "/etc/surface-dtx/surface-dtx-daemon.conf"
-GUARD = "/etc/surface-dtx/surface-companion-detach.sh"
-STOCK = "./detach.sh"
-GUARDED = "./surface-companion-detach.sh"
-GUARD_NOTE = '  # Surface Companion (was "./detach.sh")'
+DTX_CONF = unplug.DTX_CONF
+GUARD = f"/etc/surface-dtx/{unplug.GUARD_NAME}"
+RETURN = f"/etc/surface-dtx/{unplug.RETURN_NAME}"
+STOCK, STOCK_RETURN = "./detach.sh", "./attach.sh"
+GUARDED, RETURNING = f"./{unplug.GUARD_NAME}", f"./{unplug.RETURN_NAME}"
+# the detach daemon's handlers that are taken over: (its table, the stock script it runs, ours)
+HANDLERS = (("handler.detach", STOCK, GUARDED), ("handler.detach_abort", STOCK_RETURN, RETURNING),
+            ("handler.attach", STOCK_RETURN, RETURNING))
 GUARD_BODY = """#!/bin/sh
-# surface-dtx detach handler: refuse to unlock the screen while programs have the NVIDIA GPU open (pulling it then
-# leaves it missing until a restart), otherwise do what the stock handler does (unmount USB drives).
-# A non-zero exit aborts the detach (surface-dtx-daemon docs).
+# surface-dtx detach handler: take the NVIDIA GPU off the bus before the latch may open, so that pulling the screen
+# cannot leave NVIDIA's driver waiting for it (the GPU would then stay missing until a restart). After that it does
+# what the stock handler does (unmount USB drives).
+# A non-zero exit aborts the detach, and the daemon runs no abort handler for that: everything is put back here.
 anyway=/run/surface-companion/detach-anyway
 if [ -n "$(find "$anyway" -mmin -1 2>/dev/null)" ]; then
     rm -f "$anyway"          # "Detach anyway" was just chosen in the app
 else
-    users=$(/usr/bin/surface-companiond --dgpu-users 2>/dev/null)
+    /usr/bin/surface-companiond --dgpu-release
     if [ "$?" -eq 1 ]; then
-        logger -t surface-companion "Detach refused: the NVIDIA GPU is open in $users."
-        /usr/bin/surface-companiond --notify-detach-refused "$users" >/dev/null 2>&1
-        exit 1
+        exit 1               # a program has the GPU open, or the driver would not let go: the screen stays locked
     fi
 fi
 dir=$(dirname "$0")
 [ -x "$dir/detach.sh" ] || exit 0
-exec "$dir/detach.sh"
+"$dir/detach.sh"
+code=$?
+[ "$code" -eq 0 ] || /usr/bin/surface-companiond --dgpu-restore
+exit "$code"
+"""
+RETURN_BODY = """#!/bin/sh
+# surface-dtx attach and detach-abort handler: bring the NVIDIA GPU back (see surface-companion-detach.sh), then do
+# what the stock handler does.
+/usr/bin/surface-companiond --dgpu-restore
+dir=$(dirname "$0")
+[ -x "$dir/attach.sh" ] || exit 0
+exec "$dir/attach.sh"
 """
 _EXEC_RE = re.compile(r'^(\s*exec\s*=\s*")([^"]*)(")(.*)$')
 
 
-def _detach_exec(lines: list[str]) -> tuple[int, str] | None:
-    """Index and value of the exec line in the [handler.detach] table."""
-    in_table = False
+def _conf_lines() -> list[str]:
+    return (sysfs.read(DTX_CONF, "") or "").splitlines()
+
+
+def _exec_of(lines: list[str], table: str) -> tuple[int, str] | None:
+    """Index and value of the exec line in one of the detach daemon's handler tables."""
+    inside = False
     for i, ln in enumerate(lines):
         s = ln.strip()
         if s.startswith("["):
-            in_table = s == "[handler.detach]"
+            inside = s == f"[{table}]"
             continue
         m = _EXEC_RE.match(ln)
-        if in_table and m:
+        if inside and m:
             return i, m.group(2)
     return None
+
+
+def _script_current(path: str, body: str) -> bool:
+    first, _, rest = body.partition("\n")
+    return sysfs.read(path) == (first + "\n" + MARK + rest).strip()
 
 
 def guard_applies(c: Ctx) -> bool:
@@ -224,53 +246,87 @@ def guard_applies(c: Ctx) -> bool:
 
 
 def guard_detect(c: Ctx) -> str:
-    found = _detach_exec((sysfs.read(DTX_CONF, "") or "").splitlines())
-    return "applied" if found and found[1] == GUARDED and is_managed(GUARD) else "available"
+    """"available" too when an older version of the app set it up, so that it gets brought up to date."""
+    lines = _conf_lines()
+    found = _exec_of(lines, "handler.detach")
+    if not (found and found[1] == GUARDED and _script_current(GUARD, GUARD_BODY)):
+        return "available"
+    for table, stock, ours in HANDLERS[1:]:
+        cur = _exec_of(lines, table)
+        if cur and (cur[1] in (stock, stock[2:]) or (cur[1] == ours and not _script_current(RETURN, RETURN_BODY))):
+            return "available"
+    return "applied"
 
 
 def guard_note(c: Ctx) -> str:
-    found = _detach_exec((sysfs.read(DTX_CONF, "") or "").splitlines())
+    lines = _conf_lines()
+    found = _exec_of(lines, "handler.detach")
     if found and found[1] not in (STOCK, "detach.sh", GUARDED):
         return f"Your detach handler is {found[1]}, so this can't be turned on without replacing it."
+    others = set()
+    for table, stock, ours in HANDLERS[1:]:
+        cur = _exec_of(lines, table)
+        if cur and cur[1] not in (stock, stock[2:], ours):
+            others.add(cur[1])
+    if others:
+        return (f"Your own handler ({', '.join(sorted(others))}) is left as it is, so the app's background service "
+                "brings the GPU back instead.")
     return ""
 
 
 def guard_apply(c: Ctx, log: Log) -> None:
-    lines = (sysfs.read(DTX_CONF, "") or "").splitlines()
-    found = _detach_exec(lines)
+    lines = _conf_lines()
+    found = _exec_of(lines, "handler.detach")
     if not found:
         raise RuntimeError(f"No [handler.detach] exec line was found in {DTX_CONF}")
-    i, cur = found
-    if cur == GUARDED:
-        log("the guard is already set in the detach daemon's configuration")
-    elif cur not in (STOCK, "detach.sh"):
-        raise RuntimeError(f"{DTX_CONF} runs your own detach handler ({cur}); not replacing it")
-    write_managed(GUARD, GUARD_BODY, 0o755)
+    if found[1] not in (STOCK, "detach.sh", GUARDED):
+        raise RuntimeError(f"{DTX_CONF} runs your own detach handler ({found[1]}); not replacing it")
+    before = {path: sysfs.p(path).read_text() for path in (DTX_CONF, GUARD, RETURN) if sysfs.p(path).exists()}
+    written = []
     try:
-        if cur != GUARDED:
-            m = _EXEC_RE.match(lines[i])
-            lines[i] = f'{m.group(1)}{GUARDED}{m.group(3)}{GUARD_NOTE}'
+        for path, body in ((GUARD, GUARD_BODY), (RETURN, RETURN_BODY)):
+            write_managed(path, body, 0o755)
+            written.append(path)
+        changed = False
+        for table, stock, ours in HANDLERS:
+            cur = _exec_of(lines, table)
+            if cur and cur[1] in (stock, stock[2:]):
+                m = _EXEC_RE.match(lines[cur[0]])
+                lines[cur[0]] = f'{m.group(1)}{ours}{m.group(3)}  # Surface Companion (was "{stock}")'
+                changed = True
+        if changed:
             sysfs.p(DTX_CONF).write_text("\n".join(lines) + "\n")
         sh(["systemctl", "try-restart", "surface-dtx-daemon.service"], log)
     except Exception:
-        _restore_stock()
-        remove_managed(GUARD)
+        for path in (DTX_CONF, *written):                 # back to how it was, an older version of ours included
+            if path in before:
+                sysfs.p(path).write_text(before[path])
+            else:
+                remove_managed(path)
         raise
-    log("detaching now waits for programs using the NVIDIA GPU to close")
+    log("the NVIDIA GPU is now taken off the bus before the screen unlocks, and brought back when it returns")
 
 
 def _restore_stock() -> None:
-    lines = (sysfs.read(DTX_CONF, "") or "").splitlines()
-    found = _detach_exec(lines)
-    if found and found[1] == GUARDED:
-        m = _EXEC_RE.match(lines[found[0]])
-        lines[found[0]] = f'{m.group(1)}{STOCK}{m.group(3)}'
+    lines = _conf_lines()
+    changed = False
+    for table, stock, ours in HANDLERS:
+        cur = _exec_of(lines, table)
+        if cur and cur[1] == ours:
+            m = _EXEC_RE.match(lines[cur[0]])
+            lines[cur[0]] = f'{m.group(1)}{stock}{m.group(3)}'
+            changed = True
+    if changed:
         sysfs.p(DTX_CONF).write_text("\n".join(lines) + "\n")
 
 
 def guard_revert(c: Ctx, log: Log) -> None:
-    if sysfs.p(GUARD).exists() and not is_managed(GUARD):
-        raise RuntimeError(f"{GUARD} was not made by this app; remove it yourself")
+    for path in (GUARD, RETURN):
+        if sysfs.p(path).exists() and not is_managed(path):
+            raise RuntimeError(f"{path} was not made by this app; remove it yourself")
     _restore_stock()
     remove_managed(GUARD)
+    remove_managed(RETURN)
+    if unplug.released():
+        unplug.restore(log)              # undone while the GPU was off the bus: put it back
     sh(["systemctl", "try-restart", "surface-dtx-daemon.service"], log)

@@ -108,7 +108,11 @@ def collect(dev: Device, distro: dist.Distro, answers: dict[str, bool] | None = 
     out.append(section("SECURE BOOT AND MODULES", modules_part))
     out.append(section("GRAPHICS CARDS", lambda: "\n".join([
         _cmd(["lspci", "-nnk", "-d", "::0300"], 20), _cmd(["lspci", "-nnk", "-d", "10de::"], 20),
-        _cmd(["nvidia-smi", "-L"], 6)])))
+        # asking a driver that is waiting on a removed GPU could hang the report
+        "nvidia-smi: not asked, the driver is waiting on a removed GPU" if book.stuck()
+        else _cmd(["nvidia-smi", "-L"], 6)])))
+    if dev.is_book or dev.has_dtx:
+        out.append(section("DETACHING THE SCREEN", _detach_part))
     out.append(section("LAST NVIDIA GPU RECOVERY THAT DID NOT WORK", _gpu_record))
     out.append(section("UPDATES", _updates))
     out.append(section("HARDWARE ERRORS THIS START-UP (last 40)", _kernel_errors))
@@ -138,6 +142,16 @@ def _when(t) -> str:
         return datetime.datetime.fromtimestamp(float(t)).strftime("%Y-%m-%d %H:%M")
     except (TypeError, ValueError, OverflowError, OSError):
         return "?"
+
+
+def _detach_part() -> str:
+    from .hw import unplug
+    handlers = [ln.strip() for ln in (sysfs.read(unplug.DTX_CONF, "") or "").splitlines()
+                if ln.strip().startswith(("[handler.", "exec"))]
+    return "\n".join([f"GPU off the bus for a detach: {unplug.released() or 'no'}",
+                      f"driver waiting on a removed GPU: {'yes' if book.stuck() else 'no'}",
+                      "detach daemon handlers: " + (" ".join(handlers) or "none configured"),
+                      _cmd(["journalctl", "-u", unplug.DTX_DAEMON, "-b", "-n", "30", "--no-pager", "-o", "cat"], 20)])
 
 
 def _gpu_record() -> str:

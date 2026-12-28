@@ -1120,11 +1120,12 @@ def build() -> list[Fix]:
             "Graphics", dgpu.HOTPLUG_WIKI, "optional",
             applies=lambda c: surface(c) and dgpu.sleep_hooks_applies(c),
             detect=dgpu.sleep_hooks_detect, apply=dgpu.sleep_hooks_apply, revert=dgpu.sleep_hooks_revert),
-        Fix("detach-gpu-guard", "Refuse to unlock the screen while the NVIDIA GPU is busy (Surface Book)",
-            "Makes the detach daemon's handler keep the screen locked while a program has the NVIDIA GPU open, and "
-            "say which one in a notification: pulling the screen then would leave the GPU missing until a restart. "
-            "The Detach button in this app already asks first; this covers the hardware button. Keeps the stock "
-            "handler's USB unmounting. Untested on hardware: written from the daemon's documented handler contract.",
+        Fix("detach-gpu-guard", "Keep the NVIDIA GPU safe when the screen is detached (Surface Book)",
+            "Takes the NVIDIA GPU off the bus before the screen unlocks and brings it back when the screen returns, so "
+            "that pulling the screen cannot leave the GPU missing until a restart. The screen stays locked, with a "
+            "notification saying why, while a program has the GPU open or if the driver will not let go. Covers the "
+            "hardware button and this app's Detach button, and keeps the stock handler's USB unmounting. "
+            "Not yet tried on a Surface Book.",
             "Surface Book", "https://github.com/linux-surface/surface-dtx-daemon", "optional",
             applies=lambda c: surface(c) and dgpu.guard_applies(c),
             detect=dgpu.guard_detect, apply=dgpu.guard_apply, revert=dgpu.guard_revert, note=dgpu.guard_note),

@@ -22,7 +22,7 @@ gi.require_version("Gio", "2.0")
 from gi.repository import Gio, GLib  # noqa: E402
 
 from .. import actionlog, errorlog, __version__, actions, sysfs  # noqa: E402
-from ..hw import sleeptest, throttle  # noqa: E402
+from ..hw import sleeptest, throttle, unplug  # noqa: E402
 from ..fixes.base import WAITING_PREFIX, WaitingForUser  # noqa: E402
 
 NAME = "org.surfacecompanion.Daemon"
@@ -164,7 +164,25 @@ class Daemon:
             self.settings.ram.tick()      # keeps memory free: here only, so nothing but the service ever does it
         except Exception as e:  # noqa: BLE001 - never take the service down
             errorlog.record("daemon: memory", exc=e, level="warning")
+        if self._ticks % 5 == 0:
+            self._mind_gpu()
         return True
+
+    def _mind_gpu(self):
+        """A Surface Book's GPU taken off the bus for a detach that then did not happen is brought back."""
+        busy = getattr(self, "_gpu_thread", None)
+        if unplug.released() is None or (busy and busy.is_alive()):
+            return
+
+        def go():
+            try:
+                res = unplug.recover()
+                if res["result"] != "detaching":
+                    actionlog.record(f"GPU brought back: {res['result']}: {res['message'].splitlines()[0]}")
+            except Exception as e:  # noqa: BLE001 - never take the service down
+                errorlog.record("daemon: the GPU", exc=e, level="warning")
+        self._gpu_thread = threading.Thread(target=go, daemon=True)
+        self._gpu_thread.start()
 
     def _autofix(self, reason: str) -> bool:
         """Run the background fix job in a thread so the bus stays responsive. Returns True (keep the timer)."""
@@ -225,6 +243,11 @@ def main(argv=None):
                     help="print programs that have the discrete GPU open; exit 1 if there are any (used by the detach handler)")
     ap.add_argument("--notify-detach-refused", metavar="PROGRAMS",
                     help="tell the logged-in user why the screen stayed locked (used by the detach handler)")
+    ap.add_argument("--dgpu-release", action="store_true",
+                    help="take the discrete GPU off the bus before the screen comes off; exit 1 to keep the screen "
+                         "locked (used by the detach handler)")
+    ap.add_argument("--dgpu-restore", action="store_true",
+                    help="bring the discrete GPU back (used by the attach and detach-abort handlers)")
     ap.add_argument("--diag", nargs="?", const="-", metavar="FILE",
                     help="run every check and write one text report (to FILE, or the screen); needs administrator rights")
     ap.add_argument("--repair", action="store_true",
@@ -271,6 +294,9 @@ def main(argv=None):
         users = book.dgpu_users()
         print(", ".join(f"{u['comm']} (pid {u['pid']})" for u in users[:8]) + (" and more" if len(users) > 8 else ""))
         sys.exit(1 if users else 0)
+    if a.dgpu_release or a.dgpu_restore:
+        from .. import watcher
+        return watcher.release_gpu() if a.dgpu_release else watcher.restore_gpu()
     if a.notify_detach_refused is not None:
         from .. import watcher
         watcher.detach_refused(a.notify_detach_refused)

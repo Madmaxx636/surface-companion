@@ -1066,12 +1066,43 @@ class BookPage(Page):
                                    "the screen is detached and put back. The service already looks again a few seconds "
                                    "after the base returns; you can ask it to look now. If your Surface Book has no "
                                    "separate graphics chip, there is nothing to find.", "muted"))
-        self.gpu_missing.add(button("Look for the GPU again", "primary", self.rescan_gpu))
+        self.stuck_text = label("")
+        self.stuck_text.hide()
+        self.gpu_missing.add(self.stuck_text)
+        row = QHBoxLayout()
+        self.stuck_btn = button("Close those programs…", "primary", self.close_holders)
+        self.stuck_btn.hide()
+        row.addWidget(self.stuck_btn)
+        row.addWidget(button("Look for the GPU again", "primary", self.rescan_gpu))
+        row.addStretch(1)
+        self.gpu_missing.add_layout(row)
         self.gpu_missing.hide()
         self.body.addWidget(self.gpu_missing)
+        self.holders, self.asked_stuck = [], False
 
     def rescan_gpu(self):
-        self.win.run_job("Looking for the NVIDIA GPU", "rescan_dgpu", {}, lambda ok, msg: self.win.refresh())
+        self.win.run_job("Looking for the NVIDIA GPU", "rescan_dgpu", {}, lambda ok, msg: self._look_again())
+
+    def _look_again(self):
+        self.asked_stuck = False          # ask again whether the driver is still waiting
+        self.win.refresh()
+
+    def _got_stuck(self, info):
+        self.holders = (info or {}).get("holders") or []
+        if info:
+            names = ", ".join(f"{u['comm']} (pid {u['pid']})" for u in self.holders[:8])
+            self.stuck_text.setText("NVIDIA's driver is still waiting for the old GPU to be let go, so it cannot be set "
+                                    "up again." + (f" It is open in {names}." if names else " Restart to get it back."))
+        self.stuck_text.setVisible(info is not None)
+        self.stuck_btn.setVisible(bool(self.holders))
+
+    def close_holders(self):
+        names = "\n".join(f"• {u['comm']} (pid {u['pid']})" for u in self.holders[:12])
+        if confirm(self, "Close these programs?",
+                   "Anything unsaved in them is lost. The desktop itself is never closed.", names, "Close them",
+                   danger=True):
+            self.win.run_job("Closing programs that hold the NVIDIA GPU", "close_dgpu_holders", {},
+                             lambda ok, msg: self._look_again())
 
     def on_show(self):
         self.b.call("get_slow_state", ok=self._got_slow, err=lambda m: None)
@@ -1123,15 +1154,24 @@ class BookPage(Page):
         if bk.get("dtx"):
             names = {"laptop": "Laptop", "tablet": "Tablet", "studio": "Studio"}
             self.mode.setText(names.get(bk.get("mode"), "Unknown"))
-            self.detail.setText(f"Latch {bk.get('latch') or 'unknown'}")
+            self.detail.setText(f"Latch {bk.get('latch') or 'unknown'}" +
+                                (" · the NVIDIA GPU is disconnected so the screen can come off"
+                                 if bk.get("released") and bk.get("base_attached") is not False else ""))
             self.detach_btn.setEnabled(bk.get("mode") != "tablet")
         else:
             self.mode.setText("Detach unavailable")
             self.detail.setText("The detach device /dev/surface/dtx was not found. Boot the linux-surface kernel.")
             self.detach_btn.setEnabled(False)
         g = bk.get("dgpu")
-        self.gpu_missing.setVisible(bool(bk.get("dtx")) and bk.get("base_attached") is not False
-                                    and (not g or not g.get("driver")))
+        missing = (bool(bk.get("dtx")) and bk.get("base_attached") is not False and not bk.get("released")
+                   and (not g or not g.get("driver")))
+        self.gpu_missing.setVisible(missing)
+        if missing and not self.asked_stuck:
+            self.asked_stuck = True
+            self.b.call("get_gpu_stuck", ok=self._got_stuck, err=lambda m: None)
+        elif not missing:
+            self.asked_stuck = False
+            self._got_stuck(None)
         self.gpu.setVisible(bool(g))
         if g:
             self.gpu_text.setText(f"{g.get('driver') or 'No driver'} · power state {g.get('power_state') or '?'} "
